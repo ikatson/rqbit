@@ -461,3 +461,31 @@ async fn test_fake_peer_downloads_a_block_from_a_seeder() -> anyhow::Result<()> 
     })
     .await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_failed_incoming_handshake_does_not_stall_pending_handshakes_or_pause()
+-> anyhow::Result<()> {
+    run(async {
+        let seed = start_seeder(SeederOpts::default()).await?;
+        let bad = FakePeer::connect_without_handshake(seed.addr()).await?;
+        let mut good = FakePeer::connect_without_handshake(seed.addr()).await?;
+        // Ensure both connections are accepted into task_listener's FuturesUnordered.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        // Fail the first handshake check before the second completes.
+        drop(bad);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        good.send_raw(&handshake_bytes(seed.info_hash, &peer_id(b"-FK0002-")))
+            .await?;
+        let mut reply = [0u8; 68];
+        timeout(Duration::from_secs(2), good.stream.read_exact(&mut reply))
+            .await
+            .context("pending incoming handshake stalled after earlier failure")??;
+        assert_eq!(&reply[28..48], seed.info_hash.0.as_slice());
+
+        seed.session.pause(&seed.handle).await?;
+        Ok(())
+    })
+    .await
+}

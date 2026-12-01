@@ -176,6 +176,7 @@ pub enum AddIncomingPeerResult {
     Added,
     AlreadyActive,
     ConcurrencyLimitReached,
+    TorrentPaused,
 }
 
 pub struct TorrentStateLive {
@@ -319,10 +320,11 @@ impl TorrentStateLive {
                         let now = Instant::now();
                         let stats = state.stats_snapshot();
                         let fetched = stats.fetched_bytes;
-                        let remaining = state
-                            .lock_read("get_remaining_bytes")
-                            .get_chunks()?
-                            .get_remaining_bytes();
+                        let remaining = match state.lock_read("get_remaining_bytes").get_chunks() {
+                            Ok(chunks) => chunks.get_remaining_bytes(),
+                            Err(Error::ChunkTrackerEmpty) => return Ok(()),
+                            Err(e) => return Err(e),
+                        };
                         state
                             .down_speed_estimator
                             .add_snapshot(fetched, Some(remaining), now);
@@ -372,6 +374,14 @@ impl TorrentStateLive {
         checked_peer: CheckedIncomingConnection,
     ) -> anyhow::Result<AddIncomingPeerResult> {
         use dashmap::mapref::entry::Entry;
+        if self.cancellation_token.is_cancelled() {
+            debug!(
+                addr = %checked_peer.addr,
+                kind = %checked_peer.kind,
+                "torrent is paused, ignoring incoming connection"
+            );
+            return Ok(AddIncomingPeerResult::TorrentPaused);
+        }
         let (tx, rx) = unbounded_channel();
         let permit = match self.peer_semaphore.clone().try_acquire_owned() {
             Ok(permit) => permit,
@@ -1278,10 +1288,14 @@ impl PeerHandler {
             PeerState::Connecting(_) => {}
             PeerState::Live(live) => {
                 let mut g = self.state.lock_write("mark_chunk_requests_canceled");
+                let Some(pieces) = g.pieces.as_mut() else {
+                    pe.value_mut().set_state(PeerState::Dead, peers);
+                    return Ok(());
+                };
 
                 // Release all pieces owned by this peer (fixes the bug where pieces
                 // could be in both queue_pieces AND inflight_pieces after peer death)
-                let released = g.get_pieces_mut()?.release_pieces_owned_by(self.addr);
+                let released = pieces.release_pieces_owned_by(self.addr);
                 if released > 0 {
                     trace!(
                         "peer dead, released {} in-flight pieces back to queue",
