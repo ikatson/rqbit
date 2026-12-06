@@ -974,15 +974,47 @@ struct DhtWorker {
 // - WSAEMSGSIZE: the datagram was longer than the buffer and got truncated.
 // - WSAENETRESET: an earlier send_to got an ICMP time exceeded back.
 // - WSAECONNRESET: an earlier send_to got an ICMP port unreachable back.
+//
+// macOS and the BSDs (and Linux with IP_RECVERR) do the same with the errno an ICMP error for an
+// earlier send_to stands for: EHOSTUNREACH, ENETUNREACH, ECONNREFUSED, EHOSTDOWN or ENETDOWN.
+// The error is the socket's pending error, cleared by reporting it, so the next recv_from waits
+// for a datagram again. A route that goes away while the machine sleeps or changes networks is
+// enough to raise one.
 fn is_datagram_error(e: &std::io::Error) -> bool {
-    const WSAEMSGSIZE: i32 = 10040;
-    const WSAENETRESET: i32 = 10052;
-    const WSAECONNRESET: i32 = 10054;
-    cfg!(windows)
-        && matches!(
+    if cfg!(windows) {
+        const WSAEMSGSIZE: i32 = 10040;
+        const WSAENETRESET: i32 = 10052;
+        const WSAECONNRESET: i32 = 10054;
+        return matches!(
             e.raw_os_error(),
             Some(WSAEMSGSIZE | WSAENETRESET | WSAECONNRESET)
-        )
+        );
+    }
+    use std::io::ErrorKind;
+    matches!(
+        e.kind(),
+        ErrorKind::HostUnreachable
+            | ErrorKind::NetworkUnreachable
+            | ErrorKind::ConnectionRefused
+            | ErrorKind::NetworkDown
+    ) || ehostdown().is_some_and(|code| e.raw_os_error() == Some(code))
+}
+
+// std files EHOSTDOWN under no ErrorKind of its own.
+fn ehostdown() -> Option<i32> {
+    if cfg!(any(target_os = "linux", target_os = "android")) {
+        Some(112)
+    } else if cfg!(any(
+        target_vendor = "apple",
+        target_os = "freebsd",
+        target_os = "netbsd",
+        target_os = "openbsd",
+        target_os = "dragonfly"
+    )) {
+        Some(64)
+    } else {
+        None
+    }
 }
 
 impl DhtWorker {
@@ -1497,5 +1529,34 @@ mod tests {
         // Some platforms refuse to send a datagram this large, which is fine.
         let _ = silent.send_to(&[0u8; 20_000], dht.listen_addr()).await;
         assert_answers_ping(&dht).await;
+    }
+
+    // A pending ICMP error comes back from recv_from as the errno it stands for;
+    // EHOSTUNREACH (os error 65) was seen on macOS to stop the whole DHT.
+    #[cfg(unix)]
+    #[test]
+    fn test_icmp_errors_are_datagram_errors_on_unix() {
+        use super::{ehostdown, is_datagram_error};
+        use std::io::{Error, ErrorKind};
+        let ehostunreach = if cfg!(any(target_os = "linux", target_os = "android")) {
+            113
+        } else {
+            65
+        };
+        assert!(is_datagram_error(&Error::from_raw_os_error(ehostunreach)));
+        for kind in [
+            ErrorKind::HostUnreachable,
+            ErrorKind::NetworkUnreachable,
+            ErrorKind::ConnectionRefused,
+            ErrorKind::NetworkDown,
+        ] {
+            assert!(is_datagram_error(&Error::from(kind)), "{kind:?}");
+        }
+        if let Some(code) = ehostdown() {
+            assert!(is_datagram_error(&Error::from_raw_os_error(code)));
+        }
+        // A socket that is really gone still stops the worker.
+        assert!(!is_datagram_error(&Error::from_raw_os_error(9))); // EBADF
+        assert!(!is_datagram_error(&Error::from(ErrorKind::Other)));
     }
 }
