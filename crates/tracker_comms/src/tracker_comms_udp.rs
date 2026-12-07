@@ -299,6 +299,10 @@ impl UdpTrackerClient {
         loop {
             let (len, addr) = match self.state.sock.recv_from(&mut buf).await {
                 Ok(r) => r,
+                Err(e) if is_datagram_error(&e) => {
+                    debug!("error in UdpSocket::recv_from: {e:#}");
+                    continue;
+                }
                 Err(e) => {
                     warn!("error in UdpSocket::recv_from: {e:#}");
                     continue;
@@ -417,6 +421,20 @@ impl UdpTrackerClient {
     }
 }
 
+/// Errors Windows reports on `recv_from` for one datagram, while the socket keeps working: an
+/// ICMP "port unreachable" for an earlier `send_to` (a tracker that is down) fails the next
+/// receive with WSAECONNRESET. Same list as the DHT's `is_datagram_error`.
+fn is_datagram_error(e: &std::io::Error) -> bool {
+    const WSAEMSGSIZE: i32 = 10040;
+    const WSAENETRESET: i32 = 10052;
+    const WSAECONNRESET: i32 = 10054;
+    cfg!(windows)
+        && matches!(
+            e.raw_os_error(),
+            Some(WSAEMSGSIZE | WSAENETRESET | WSAECONNRESET)
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use std::{io::Write, str::FromStr};
@@ -499,5 +517,13 @@ mod tests {
             }
             other => panic!("unexpected response {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_datagram_errors_are_windows_only() {
+        let reset = std::io::Error::from_raw_os_error(10054);
+        assert_eq!(super::is_datagram_error(&reset), cfg!(windows));
+        let other = std::io::Error::other("other");
+        assert!(!super::is_datagram_error(&other));
     }
 }
