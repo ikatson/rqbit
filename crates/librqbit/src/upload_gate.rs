@@ -75,23 +75,16 @@ impl UploadGate {
         }
     }
 
-    fn is_cancelled(&self, key: &BlockKey) -> bool {
-        self.cancelled.load(Ordering::Acquire) > 0
-            && self
-                .pending
-                .lock()
-                .blocks
-                .get(key)
-                .is_some_and(|b| b.cancelled > 0)
-    }
-
     /// Takes one waiting request for the block out of the queue. Returns whether it has to be
     /// served.
     fn release(&self, key: BlockKey) -> bool {
         if self.queued.load(Ordering::Acquire) == 0 {
             return true;
         }
-        let mut g = self.pending.lock();
+        self.release_locked(&mut self.pending.lock(), key)
+    }
+
+    fn release_locked(&self, g: &mut Pending, key: BlockKey) -> bool {
         let mut cancelled = false;
         if let Some(b) = g.blocks.get_mut(&key) {
             b.queued -= 1;
@@ -114,10 +107,13 @@ impl UploadGate {
 
     /// For the scheduler: `false` means the request was cancelled (and is released).
     pub fn keep(&self, chunk: &ChunkInfo) -> bool {
+        if self.cancelled.load(Ordering::Acquire) == 0 {
+            return true;
+        }
         let key = block_key(chunk);
-        if self.is_cancelled(&key) {
-            self.release(key);
-            return false;
+        let mut g = self.pending.lock();
+        if g.blocks.get(&key).is_some_and(|b| b.cancelled > 0) {
+            return self.release_locked(&mut g, key);
         }
         true
     }
@@ -206,6 +202,33 @@ mod tests {
         g.cancel(k);
         assert!(!g.release(k));
         assert!(g.release(k));
+    }
+
+    #[test]
+    fn scheduler_and_writer_serve_one_duplicate_after_one_cancel() {
+        let lengths = Lengths::new(100_000, 32 * 1024).unwrap();
+        let chunk = lengths
+            .chunk_info_from_received_data(lengths.validate_piece_index(0).unwrap(), 0, 16384)
+            .unwrap();
+        let key = block_key(&chunk);
+        let g = UploadGate::default();
+        g.register(key);
+        g.register(key);
+        g.cancel(key);
+
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|s| {
+            let writer = s.spawn(|| {
+                start.wait();
+                g.should_upload(&chunk)
+            });
+            start.wait();
+            let kept = g.keep(&chunk);
+            let first = writer.join().unwrap();
+            let second = kept && g.should_upload(&chunk);
+            assert_ne!(first, second, "exactly one request must be served");
+        });
+        assert_eq!(g.queued.load(Ordering::Relaxed), 0);
     }
 
     #[test]
