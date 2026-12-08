@@ -444,6 +444,22 @@ pub(super) fn uploaded(f: &Fixture) -> u64 {
     f.handle.live().map_or(0, |l| l.get_uploaded_bytes())
 }
 
+pub(super) async fn expect_uploaded(f: &Fixture, expected: u64) -> anyhow::Result<()> {
+    // The peer can receive the block before the writer accounts for the completed write.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let actual = uploaded(f);
+            if actual >= expected {
+                assert_eq!(actual, expected);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("expected {expected} bytes, got {}", uploaded(f)))
+}
+
 // The harness itself: a session serves the blocks a wire-level peer asks for.
 #[tokio::test(flavor = "multi_thread")]
 async fn test_fake_peer_downloads_a_block_from_a_seeder() -> anyhow::Result<()> {
@@ -456,7 +472,7 @@ async fn test_fake_peer_downloads_a_block_from_a_seeder() -> anyhow::Result<()> 
         let pieces = peer.expect_pieces(1, Duration::from_secs(10)).await?;
         assert_eq!((pieces[0].0, pieces[0].1), (1, BLOCK));
         assert_eq!(pieces[0].2, seed.block(1, BLOCK, BLOCK));
-        assert_eq!(uploaded(&seed), BLOCK as u64);
+        expect_uploaded(&seed, BLOCK as u64).await?;
         Ok(())
     })
     .await
