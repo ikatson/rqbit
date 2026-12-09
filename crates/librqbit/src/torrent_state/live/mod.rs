@@ -319,10 +319,16 @@ impl TorrentStateLive {
                         let now = Instant::now();
                         let stats = state.stats_snapshot();
                         let fetched = stats.fetched_bytes;
-                        let remaining = state
-                            .lock_read("get_remaining_bytes")
-                            .get_chunks()?
-                            .get_remaining_bytes();
+                        let remaining = match state.lock_read("get_remaining_bytes").get_chunks() {
+                            Ok(chunks) => chunks.get_remaining_bytes(),
+                            // A pause takes the chunk tracker before it cancels this task, so
+                            // one tick can land in between. The torrent is just paused.
+                            Err(Error::ChunkTrackerEmpty) => {
+                                debug!("torrent paused, stopping");
+                                return Ok(());
+                            }
+                            Err(e) => return Err(e),
+                        };
                         state
                             .down_speed_estimator
                             .add_snapshot(fetched, Some(remaining), now);
