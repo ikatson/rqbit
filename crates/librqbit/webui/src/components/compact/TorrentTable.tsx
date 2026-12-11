@@ -2,6 +2,8 @@ import { useMemo, useCallback, useEffect, useState, useRef } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { TorrentListItem } from "../../api-types";
 import { TorrentTableRow } from "./TorrentTableRow";
+import { TorrentContextMenu } from "./TorrentContextMenu";
+import { DeleteTorrentModal } from "../modal/DeleteTorrentModal";
 import { useUIStore } from "../../stores/uiStore";
 import { Spinner } from "../Spinner";
 import { TableHeader } from "./TableHeader";
@@ -86,6 +88,15 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
   const [sortDirection, setSortDirectionState] = useState<SortDirection>(
     DEFAULT_SORT_DIRECTION,
   );
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    targetId: number;
+  } | null>(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [torrentsToDelete, setTorrentsToDelete] = useState<
+    Pick<TorrentListItem, "id" | "name">[]
+  >([]);
 
   const setSortColumn = useCallback((column: TableSortColumn) => {
     setSortColumnState((prevColumn) => {
@@ -186,6 +197,17 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
     [selectRange, selectTorrent],
   );
 
+  const handleRowContextMenu = useCallback(
+    (torrent: TorrentListItem, e: React.MouseEvent) => {
+      e.preventDefault();
+      if (!selectedTorrentIds.has(torrent.id)) {
+        selectTorrent(torrent.id);
+      }
+      setContextMenu({ x: e.clientX, y: e.clientY, targetId: torrent.id });
+    },
+    [selectedTorrentIds, selectTorrent],
+  );
+
   // Item renderer for react-virtuoso
   const itemContent = useCallback(
     (index: number) => {
@@ -197,10 +219,17 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
           isSelected={selectedTorrentIds.has(torrent.id)}
           onRowClick={handleRowClick}
           onCheckboxChange={toggleSelection}
+          onContextMenu={handleRowContextMenu}
         />
       );
     },
-    [filteredTorrents, selectedTorrentIds, handleRowClick, toggleSelection],
+    [
+      filteredTorrents,
+      selectedTorrentIds,
+      handleRowClick,
+      toggleSelection,
+      handleRowContextMenu,
+    ],
   );
 
   if (loading) {
@@ -337,6 +366,28 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
           itemContent={itemContent}
         />
       </div>
+      {contextMenu && filteredTorrents && (
+        <TorrentContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          torrents={
+            selectedTorrentIds.size > 1 &&
+            selectedTorrentIds.has(contextMenu.targetId)
+              ? filteredTorrents.filter((t) => selectedTorrentIds.has(t.id))
+              : filteredTorrents.filter((t) => t.id === contextMenu.targetId)
+          }
+          onClose={() => setContextMenu(null)}
+          onRequestDelete={(list) => {
+            setTorrentsToDelete(list);
+            setShowDeleteModal(true);
+          }}
+        />
+      )}
+      <DeleteTorrentModal
+        show={showDeleteModal}
+        onHide={() => setShowDeleteModal(false)}
+        torrents={torrentsToDelete}
+      />
     </div>
   );
 };

@@ -9,6 +9,7 @@ interface TorrentTableRowProps {
   isSelected: boolean;
   onRowClick: (id: number, e: React.MouseEvent) => void;
   onCheckboxChange: (id: number) => void;
+  onContextMenu: (torrent: TorrentListItem, e: React.MouseEvent) => void;
 }
 
 const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
@@ -16,6 +17,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
   isSelected,
   onRowClick,
   onCheckboxChange,
+  onContextMenu,
 }) => {
   const stats = torrent.stats;
   const state = stats?.state ?? "";
@@ -44,6 +46,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
   const name = torrent.name ?? "";
 
   const handleRowClick = (e: React.MouseEvent) => {
+    if (e.button === 2) return;
     onRowClick(torrent.id, e);
   };
 
@@ -63,6 +66,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
       <tbody>
         <tr
           onMouseDown={handleRowClick}
+          onContextMenu={(e) => onContextMenu(torrent, e)}
           className={`cursor-pointer border-b border-divider text-sm h-8 ${
             isSelected ? "bg-primary/10" : "hover:bg-surface-raised"
           }`}
