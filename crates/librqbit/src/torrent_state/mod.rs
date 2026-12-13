@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Weak;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -190,6 +190,7 @@ pub struct ManagedTorrentShared {
     pub(crate) connector: Arc<StreamConnector>,
     pub(crate) storage_factory: BoxStorageFactory,
     pub(crate) session: Weak<Session>,
+    pub(crate) uploaded_bytes: AtomicU64,
 
     // "dn" from magnet link
     pub(crate) magnet_name: Option<String>,
@@ -248,6 +249,10 @@ impl ManagedTorrent {
 
     pub fn info_hash(&self) -> Id20 {
         self.shared.info_hash
+    }
+
+    pub fn uploaded_bytes(&self) -> u64 {
+        self.shared.uploaded_bytes.load(Ordering::Relaxed)
     }
 
     pub fn only_files(&self) -> Option<Vec<usize>> {
@@ -514,7 +519,7 @@ impl ManagedTorrent {
             state: S::Error,
             error: None,
             progress_bytes: 0,
-            uploaded_bytes: 0,
+            uploaded_bytes: self.uploaded_bytes(),
             finished: false,
             live: None,
         };
@@ -541,7 +546,6 @@ impl ManagedTorrent {
                     resp.total_bytes = hns.total();
                     resp.progress_bytes = hns.progress();
                     resp.finished = hns.finished();
-                    resp.uploaded_bytes = l.get_uploaded_bytes();
                     resp.file_progress = l
                         .lock_read("file_progress")
                         .get_chunks()
