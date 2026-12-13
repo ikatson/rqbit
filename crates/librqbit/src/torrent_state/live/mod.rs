@@ -326,9 +326,11 @@ impl TorrentStateLive {
                         state
                             .down_speed_estimator
                             .add_snapshot(fetched, Some(remaining), now);
-                        state
-                            .up_speed_estimator
-                            .add_snapshot(stats.uploaded_bytes, None, now);
+                        state.up_speed_estimator.add_snapshot(
+                            state.get_session_uploaded_bytes(),
+                            None,
+                            now,
+                        );
                         tokio::time::sleep(Duration::from_millis(100)).await;
                     }
                 }
@@ -703,8 +705,12 @@ impl TorrentStateLive {
         });
     }
 
-    pub fn get_uploaded_bytes(&self) -> u64 {
+    pub fn get_session_uploaded_bytes(&self) -> u64 {
         self.stats.uploaded_bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn get_uploaded_bytes(&self) -> u64 {
+        self.shared.uploaded_bytes.load(Ordering::Relaxed)
     }
     pub fn get_downloaded_bytes(&self) -> u64 {
         self.stats
@@ -747,7 +753,7 @@ impl TorrentStateLive {
             downloaded_and_checked_bytes: downloaded_bytes,
             downloaded_and_checked_pieces: self.stats.downloaded_and_checked_pieces.load(Relaxed),
             fetched_bytes: self.stats.fetched_bytes.load(Relaxed),
-            uploaded_bytes: self.stats.uploaded_bytes.load(Relaxed),
+            uploaded_bytes: self.get_uploaded_bytes(),
             total_piece_download_ms: self.stats.total_piece_download_ms.load(Relaxed),
             peer_stats: self.peers.stats(),
         }
@@ -1146,18 +1152,23 @@ impl PeerConnectionHandler for &'_ PeerHandler {
     }
 
     fn on_uploaded_bytes(&self, bytes: u32) {
+        let bytes = u64::from(bytes);
         self.counters
             .uploaded_bytes
-            .fetch_add(bytes as u64, Ordering::Relaxed);
+            .fetch_add(bytes, Ordering::Relaxed);
         self.state
             .stats
             .uploaded_bytes
-            .fetch_add(bytes as u64, Ordering::Relaxed);
+            .fetch_add(bytes, Ordering::Relaxed);
+        self.state
+            .shared
+            .uploaded_bytes
+            .fetch_add(bytes, Ordering::Relaxed);
         self.state
             .session_stats
             .counters
             .uploaded_bytes
-            .fetch_add(bytes as u64, Ordering::Relaxed);
+            .fetch_add(bytes, Ordering::Relaxed);
     }
 
     fn read_chunk(&self, chunk: &ChunkInfo, buf: &mut [u8]) -> anyhow::Result<()> {

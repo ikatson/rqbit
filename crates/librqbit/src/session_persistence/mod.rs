@@ -30,12 +30,15 @@ pub struct SerializedTorrent {
     output_folder: PathBuf,
     only_files: Option<Vec<usize>>,
     is_paused: bool,
+    #[serde(default)]
+    uploaded_bytes: u64,
 }
 
 impl SerializedTorrent {
     pub fn info_hash(&self) -> &Id20 {
         &self.info_hash
     }
+
     pub fn into_add_torrent(self) -> anyhow::Result<(AddTorrent<'static>, AddTorrentOptions)> {
         let add_torrent = if !self.torrent_bytes.is_empty() {
             AddTorrent::TorrentFileBytes(self.torrent_bytes)
@@ -59,6 +62,7 @@ impl SerializedTorrent {
             ),
             only_files: self.only_files,
             overwrite: true,
+            initial_uploaded_bytes: (self.uploaded_bytes > 0).then_some(self.uploaded_bytes),
             ..Default::default()
         };
 
@@ -78,6 +82,7 @@ pub trait SessionPersistenceStore: core::fmt::Debug + Send + Sync + BitVFactory 
         id: TorrentId,
         torrent: &ManagedTorrentHandle,
     ) -> anyhow::Result<()>;
+    async fn update_uploaded_bytes(&self, updates: &[(TorrentId, u64)]) -> anyhow::Result<()>;
     async fn stream_all(
         &self,
     ) -> anyhow::Result<BoxStream<'_, anyhow::Result<(TorrentId, SerializedTorrent)>>>;

@@ -6,7 +6,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU64, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -292,6 +292,10 @@ pub struct AddTorrentOptions {
 
     /// This is used to restore the session from serialized state.
     pub preferred_id: Option<usize>,
+
+    /// Initial uploaded bytes counter (used when restoring a persisted session).
+    #[serde(default)]
+    pub initial_uploaded_bytes: Option<u64>,
 
     #[serde(skip)]
     pub storage_factory: Option<BoxStorageFactory>,
@@ -902,6 +906,7 @@ impl Session {
             }
 
             session.start_speed_estimator_updater();
+            session.start_uploaded_bytes_flusher();
 
             Ok(session)
         }
@@ -1066,6 +1071,84 @@ impl Session {
         self.root_span.as_ref().and_then(|s| s.id())
     }
 
+    pub async fn flush_uploaded_bytes(&self) {
+        let Some(p) = self.persistence.as_ref() else {
+            return;
+        };
+        let updates: Vec<(TorrentId, u64)> = self
+            .db
+            .read()
+            .torrents
+            .iter()
+            .map(|(id, t)| (*id, t.uploaded_bytes()))
+            .collect();
+        if let Err(e) = p.update_uploaded_bytes(&updates).await {
+            warn!(storage = ?p, "error flushing uploaded_bytes: {e:#}");
+        }
+    }
+
+    fn start_uploaded_bytes_flusher(self: &Arc<Self>) {
+        if self.persistence.is_none() {
+            return;
+        }
+        let weak_session = Arc::downgrade(self);
+        let cancel = self.cancellation_token.clone();
+        tokio::spawn(async move {
+            const FLUSH_INTERVAL: Duration = Duration::from_secs(30);
+            let mut interval = tokio::time::interval(FLUSH_INTERVAL);
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // Skip the immediate first tick.
+            interval.tick().await;
+
+            let mut last_flushed: HashMap<TorrentId, u64> = HashMap::new();
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+
+                let Some(session) = weak_session.upgrade() else {
+                    break;
+                };
+                let Some(persistence) = session.persistence.as_ref().cloned() else {
+                    break;
+                };
+
+                let (active_ids, dirty): (HashSet<TorrentId>, Vec<(TorrentId, u64)>) = {
+                    let db = session.db.read();
+                    let active_ids = db.torrents.keys().copied().collect();
+                    let dirty = db
+                        .torrents
+                        .iter()
+                        .filter_map(|(&id, torrent)| {
+                            let uploaded = torrent.uploaded_bytes();
+                            let prev = last_flushed.get(&id).copied().unwrap_or(0);
+                            (uploaded != prev).then_some((id, uploaded))
+                        })
+                        .collect();
+                    (active_ids, dirty)
+                };
+                last_flushed.retain(|id, _| active_ids.contains(id));
+
+                // Drop strong Arc before awaiting I/O so we don't retain Session across drop.
+                drop(session);
+
+                if dirty.is_empty() {
+                    continue;
+                }
+
+                if let Err(e) = persistence.update_uploaded_bytes(&dirty).await {
+                    warn!(storage = ?persistence, "error flushing uploaded_bytes: {e:#}");
+                } else {
+                    for (id, uploaded) in dirty {
+                        last_flushed.insert(id, uploaded);
+                    }
+                }
+            }
+        });
+    }
+
     /// Stop the session and all managed tasks.
     pub async fn stop(&self) {
         let torrents = self
@@ -1080,6 +1163,7 @@ impl Session {
                 debug!("error pausing torrent: {e:#}");
             }
         }
+        self.flush_uploaded_bytes().await;
         self.cancellation_token.cancel();
         // this sucks, but hopefully will be enough
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1380,6 +1464,7 @@ impl Session {
                 },
                 connector: self.connector.clone(),
                 session: Arc::downgrade(self),
+                uploaded_bytes: AtomicU64::new(opts.initial_uploaded_bytes.unwrap_or(0)),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
             });
@@ -1813,7 +1898,7 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
         tracker_comms::TrackerCommsStats {
             downloaded_bytes: stats.progress_bytes,
             total_bytes: stats.total_bytes,
-            uploaded_bytes: stats.uploaded_bytes,
+            uploaded_bytes: mt.live().map_or(0, |l| l.get_session_uploaded_bytes()),
             torrent_state: match stats.state {
                 TS::Initializing { .. } => S::Initializing,
                 TS::Live => S::Live,

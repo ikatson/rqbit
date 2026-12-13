@@ -26,6 +26,11 @@ struct TorrentsTableRecord {
     output_folder: String,
     only_files: Option<Vec<i32>>,
     is_paused: bool,
+    uploaded_bytes: i64,
+}
+
+fn uploaded_bytes_to_i64(bytes: u64) -> i64 {
+    i64::try_from(bytes).unwrap_or(i64::MAX)
 }
 
 impl TorrentsTableRecord {
@@ -41,6 +46,7 @@ impl TorrentsTableRecord {
                     .only_files
                     .map(|v| v.into_iter().map(|v| v as usize).collect()),
                 is_paused: self.is_paused,
+                uploaded_bytes: u64::try_from(self.uploaded_bytes).unwrap_or(0),
             },
         ))
     }
@@ -80,6 +86,9 @@ impl PostgresSessionStorage {
         );
 
         exec!("ALTER TABLE torrents ADD COLUMN IF NOT EXISTS have_bitfield BYTEA");
+        exec!(
+            "ALTER TABLE torrents ADD COLUMN IF NOT EXISTS uploaded_bytes BIGINT NOT NULL DEFAULT 0"
+        );
 
         Ok(Self { pool })
     }
@@ -102,8 +111,8 @@ impl SessionPersistenceStore for PostgresSessionStorage {
             .as_ref()
             .map(|i| i.torrent_bytes.clone())
             .unwrap_or_default();
-        let q = "INSERT INTO torrents (id, info_hash, torrent_bytes, trackers, output_folder, only_files, is_paused)
-        VALUES($1, $2, $3, $4, $5, $6, $7)
+        let q = "INSERT INTO torrents (id, info_hash, torrent_bytes, trackers, output_folder, only_files, is_paused, uploaded_bytes)
+        VALUES($1, $2, $3, $4, $5, $6, $7, $8)
         ON CONFLICT(id) DO NOTHING";
         sqlx::query(q)
             .bind::<i32>(id.try_into()?)
@@ -132,6 +141,7 @@ impl SessionPersistenceStore for PostgresSessionStorage {
                     .collect::<Vec<i32>>()
             }))
             .bind(torrent.is_paused())
+            .bind(uploaded_bytes_to_i64(torrent.uploaded_bytes()))
             .execute(&self.pool)
             .await
             .context("error executing INSERT INTO torrents")?;
@@ -148,7 +158,7 @@ impl SessionPersistenceStore for PostgresSessionStorage {
     }
 
     async fn get(&self, id: TorrentId) -> anyhow::Result<SerializedTorrent> {
-        let row = sqlx::query_as::<_, TorrentsTableRecord>("SELECT * FROM torrents WHERE id = ?")
+        let row = sqlx::query_as::<_, TorrentsTableRecord>("SELECT * FROM torrents WHERE id = $1")
             .bind::<i32>(id.try_into()?)
             .fetch_one(&self.pool)
             .await
@@ -163,17 +173,44 @@ impl SessionPersistenceStore for PostgresSessionStorage {
         id: TorrentId,
         torrent: &ManagedTorrentHandle,
     ) -> anyhow::Result<()> {
-        sqlx::query("UPDATE torrents SET only_files = $1, is_paused = $2 WHERE id = $3")
-            .bind(torrent.only_files().map(|v| {
-                v.into_iter()
-                    .filter_map(|f| f.try_into().ok())
-                    .collect::<Vec<i32>>()
-            }))
-            .bind(torrent.is_paused())
-            .bind::<i32>(id.try_into()?)
-            .execute(&self.pool)
+        sqlx::query(
+            "UPDATE torrents SET only_files = $1, is_paused = $2, uploaded_bytes = $3 WHERE id = $4",
+        )
+        .bind(torrent.only_files().map(|v| {
+            v.into_iter()
+                .filter_map(|f| f.try_into().ok())
+                .collect::<Vec<i32>>()
+        }))
+        .bind(torrent.is_paused())
+        .bind(uploaded_bytes_to_i64(torrent.uploaded_bytes()))
+        .bind::<i32>(id.try_into()?)
+        .execute(&self.pool)
+        .await
+        .context("error executing UPDATE torrents")?;
+        Ok(())
+    }
+
+    async fn update_uploaded_bytes(&self, updates: &[(TorrentId, u64)]) -> anyhow::Result<()> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self
+            .pool
+            .begin()
             .await
-            .context("error executing UPDATE torrents")?;
+            .context("error starting postgres transaction")?;
+        for &(id, uploaded_bytes) in updates {
+            let id: i32 = id.try_into()?;
+            sqlx::query("UPDATE torrents SET uploaded_bytes = $1 WHERE id = $2")
+                .bind(uploaded_bytes_to_i64(uploaded_bytes))
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .context("error executing UPDATE torrents uploaded_bytes")?;
+        }
+        tx.commit()
+            .await
+            .context("error committing uploaded_bytes transaction")?;
         Ok(())
     }
 

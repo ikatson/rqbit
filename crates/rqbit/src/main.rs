@@ -779,7 +779,9 @@ async fn async_main(mut opts: Opts, cancel: CancellationToken) -> anyhow::Result
                 )
                 .await?;
 
-                http_api_fut.await
+                let res = http_api_fut.await;
+                session.stop().await;
+                res
             }
         },
         SubCommand::Download(download_opts) => {
@@ -1064,6 +1066,7 @@ async fn start_http_api(
                 let upnp_fut = srv.run_ssdp_forever();
 
                 tokio::select! {
+                    _ = cancel.cancelled() => bail!("cancelled"),
                     r = http_api_fut => r,
                     r = upnp_fut => r
                 }

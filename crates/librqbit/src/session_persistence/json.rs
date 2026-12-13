@@ -166,6 +166,7 @@ impl JsonSessionPersistenceStore {
             only_files: torrent.only_files().clone(),
             is_paused: torrent.is_paused(),
             output_folder: torrent.shared().options.output_folder.clone(),
+            uploaded_bytes: torrent.uploaded_bytes(),
         };
 
         let torrent_bytes = torrent
@@ -340,5 +341,99 @@ impl SessionPersistenceStore for JsonSessionPersistenceStore {
         torrent: &ManagedTorrentHandle,
     ) -> anyhow::Result<()> {
         self.update_db(id, torrent, false).await
+    }
+
+    async fn update_uploaded_bytes(&self, updates: &[(TorrentId, u64)]) -> anyhow::Result<()> {
+        if updates.is_empty() {
+            return Ok(());
+        }
+        let mut changed = false;
+        {
+            let mut db = self.db_content.write().await;
+            for &(id, uploaded_bytes) in updates {
+                if let Some(st) = db.torrents.get_mut(&id)
+                    && st.uploaded_bytes != uploaded_bytes
+                {
+                    st.uploaded_bytes = uploaded_bytes;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.flush().await?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_deserialize_legacy_session_without_uploaded_bytes() {
+        let json = r#"{
+            "torrents": {
+                "0": {
+                    "info_hash": "08ada5a7a6183aae1e09d831df6748d566095a10",
+                    "trackers": [],
+                    "output_folder": "/tmp/out",
+                    "only_files": null,
+                    "is_paused": false
+                }
+            }
+        }"#;
+        let parsed: SerializedSessionDatabase = serde_json::from_str(json).unwrap();
+        let st = parsed.torrents.get(&0).unwrap();
+        assert_eq!(st.uploaded_bytes, 0);
+        assert!(!st.is_paused);
+    }
+
+    #[tokio::test]
+    async fn test_update_uploaded_bytes_preserves_is_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let initial = r#"{
+            "torrents": {
+                "1": {
+                    "info_hash": "08ada5a7a6183aae1e09d831df6748d566095a10",
+                    "trackers": ["http://example.com/announce"],
+                    "output_folder": "/tmp/out",
+                    "only_files": [0],
+                    "is_paused": false
+                },
+                "2": {
+                    "info_hash": "18ada5a7a6183aae1e09d831df6748d566095a11",
+                    "trackers": [],
+                    "output_folder": "/tmp/out2",
+                    "only_files": null,
+                    "is_paused": true,
+                    "uploaded_bytes": 123
+                }
+            }
+        }"#;
+        std::fs::write(dir.path().join("session.json"), initial).unwrap();
+
+        let store =
+            JsonSessionPersistenceStore::new(dir.path().to_path_buf(), BlockingSpawner::new(1))
+                .await
+                .unwrap();
+
+        store
+            .update_uploaded_bytes(&[(1, 65536), (2, 123), (999, 500)])
+            .await
+            .unwrap();
+
+        let reloaded =
+            JsonSessionPersistenceStore::new(dir.path().to_path_buf(), BlockingSpawner::new(1))
+                .await
+                .unwrap();
+        let st1 = reloaded.get(1).await.unwrap();
+        assert_eq!(st1.uploaded_bytes, 65536);
+        assert!(!st1.is_paused);
+        assert_eq!(st1.only_files, Some(vec![0]));
+
+        let st2 = reloaded.get(2).await.unwrap();
+        assert_eq!(st2.uploaded_bytes, 123);
+        assert!(st2.is_paused);
     }
 }
