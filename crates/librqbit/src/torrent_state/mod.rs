@@ -39,6 +39,7 @@ use tracing::warn;
 
 use crate::Session;
 use crate::chunk_tracker::ChunkTracker;
+use crate::events::{TorrentEventBus, TorrentEventKind};
 use crate::file_info::FileInfo;
 use crate::limits::LimitsConfig;
 use crate::session::TorrentId;
@@ -190,6 +191,7 @@ pub struct ManagedTorrentShared {
     pub(crate) connector: Arc<StreamConnector>,
     pub(crate) storage_factory: BoxStorageFactory,
     pub(crate) session: Weak<Session>,
+    pub(crate) event_bus: TorrentEventBus,
 
     // "dn" from magnet link
     pub(crate) magnet_name: Option<String>,
@@ -230,6 +232,10 @@ impl ManagedTorrent {
 
     pub fn shared(&self) -> &ManagedTorrentShared {
         &self.shared
+    }
+
+    pub(crate) fn event_bus(&self) -> &TorrentEventBus {
+        &self.shared.event_bus
     }
 
     /// The resolved on-disk folder this torrent's files are written under.
@@ -299,38 +305,50 @@ impl ManagedTorrent {
     }
 
     fn stop_with_error(&self, error: anyhow::Error) {
-        let mut g = self.locked.write();
+        let message = format!("{error:#}");
+        let should_emit = {
+            let mut g = self.locked.write();
+            let prev = g.state.take();
+            let should_emit = !matches!(
+                prev,
+                ManagedTorrentState::Error(_) | ManagedTorrentState::None
+            );
 
-        match g.state.take() {
-            ManagedTorrentState::Live(live) => {
-                if let Err(err) = live.pause() {
+            match prev {
+                ManagedTorrentState::Live(live) => {
+                    if let Err(err) = live.pause() {
+                        warn!(
+                            id = self.shared.id,
+                            info_hash = ?self.shared.info_hash,
+                            "error pausing live torrent during fatal error handling: {err:#}",
+                        );
+                    }
+                }
+                ManagedTorrentState::Error(e) => {
                     warn!(
                         id = self.shared.id,
                         info_hash = ?self.shared.info_hash,
-                        "error pausing live torrent during fatal error handling: {err:#}",
+                        "bug: torrent already was in error state when trying to stop it. Previous error was: {e:#}",
                     );
                 }
+                ManagedTorrentState::None => {
+                    warn!(
+                        id = self.shared.id,
+                        info_hash = ?self.shared.info_hash,
+                        "bug: torrent encountered in None state during fatal error handling"
+                    )
+                }
+                _ => {}
             }
-            ManagedTorrentState::Error(e) => {
-                warn!(
-                    id = self.shared.id,
-                    info_hash = ?self.shared.info_hash,
-                    "bug: torrent already was in error state when trying to stop it. Previous error was: {e:#}",
-                );
-            }
-            ManagedTorrentState::None => {
-                warn!(
-                    id = self.shared.id,
-                    info_hash = ?self.shared.info_hash,
-                    "bug: torrent encountered in None state during fatal error handling"
-                )
-            }
-            _ => {}
+
+            g.state = ManagedTorrentState::Error(error);
+            should_emit
         };
 
         self.state_change_notify.notify_waiters();
-
-        g.state = ManagedTorrentState::Error(error)
+        if should_emit {
+            self.event_bus().emit(TorrentEventKind::Error { message });
+        }
     }
 
     /// peer_rx: the peer stream. If start_paused=false, must be set.
@@ -393,7 +411,12 @@ impl ManagedTorrent {
 
                                     g.state = ManagedTorrentState::Paused(paused);
                                     t.state_change_notify.notify_waiters();
-                                    _start(&t, peer_rx, start_paused, session, Some(g), token)
+                                    let res =
+                                        _start(&t, peer_rx, start_paused, session, Some(g), token);
+                                    if start_paused && res.is_ok() {
+                                        t.event_bus().emit(TorrentEventKind::Paused);
+                                    }
+                                    res
                                 }
                                 Err(err) => {
                                     if init.is_pause_requested() {
@@ -403,8 +426,15 @@ impl ManagedTorrent {
                                     }
 
                                     let result = anyhow::anyhow!("{:?}", err);
-                                    t.locked.write().state = ManagedTorrentState::Error(err);
+                                    let message = format!("{err:#}");
+                                    let mut g = t.locked.write();
+                                    if !matches!(g.state, ManagedTorrentState::Initializing(_)) {
+                                        return Ok(());
+                                    }
+                                    g.state = ManagedTorrentState::Error(err);
+                                    drop(g);
                                     t.state_change_notify.notify_waiters();
+                                    t.event_bus().emit(TorrentEventKind::Error { message });
                                     Err(result)
                                 }
                             }
@@ -421,6 +451,9 @@ impl ManagedTorrent {
                     let live = TorrentStateLive::new(paused, tx, token.clone())?;
                     g.state = ManagedTorrentState::Live(live.clone());
                     t.state_change_notify.notify_waiters();
+                    drop(g);
+
+                    t.event_bus().emit(TorrentEventKind::Started);
 
                     spawn_fatal_errors_receiver(t, rx, token);
                     if let Some(peer_rx) = peer_rx {
@@ -472,8 +505,9 @@ impl ManagedTorrent {
         self.locked.read().paused
     }
 
-    /// Pause the torrent if it's live.
-    pub(crate) fn pause(&self) -> anyhow::Result<()> {
+    /// Pause the torrent if it's live or initializing.
+    /// Returns true if the torrent transitioned from unpaused to paused.
+    pub(crate) fn pause_internal(&self) -> anyhow::Result<bool> {
         let mut g = self.locked.write();
         match &g.state {
             ManagedTorrentState::Live(live) => {
@@ -481,14 +515,15 @@ impl ManagedTorrent {
                 g.state = ManagedTorrentState::Paused(paused);
                 g.paused = true;
                 self.state_change_notify.notify_waiters();
-                Ok(())
+                Ok(true)
             }
             ManagedTorrentState::Initializing(init) => {
                 let init = init.clone();
+                let was_paused = g.paused;
                 g.paused = true;
                 init.request_pause();
                 self.state_change_notify.notify_waiters();
-                Ok(())
+                Ok(!was_paused)
             }
             ManagedTorrentState::Paused(_) => {
                 bail!("torrent is already paused");

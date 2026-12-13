@@ -86,6 +86,7 @@ use tracing::{Instrument, debug, debug_span, error, info, trace, warn};
 use crate::{
     Error,
     chunk_tracker::{ChunkMarkingResult, ChunkTracker, HaveNeededSelected},
+    events::TorrentEventKind,
     file_ops::FileOps,
     limits::Limits,
     peer_connection::{
@@ -847,7 +848,7 @@ impl TorrentStateLive {
             )
     }
 
-    fn on_piece_completed(&self, id: ValidPieceIndex) -> anyhow::Result<()> {
+    fn on_piece_completed(&self, id: ValidPieceIndex, became_finished: bool) -> anyhow::Result<()> {
         if let Err(e) = self.files.on_piece_completed(id) {
             debug!(?id, "file storage errored in on_piece_completed(): {e:#}");
         }
@@ -883,13 +884,18 @@ impl TorrentStateLive {
             }
             self.finished_notify.notify_waiters();
 
-            if !self.has_active_streams_unfinished_files(locked) {
-                // prevent deadlocks.
-                drop(g);
+            let should_disconnect = !self.has_active_streams_unfinished_files(locked);
+            drop(g);
+            if should_disconnect {
                 // There is not point being connected to peers that have all the torrent, when
                 // we don't need anything from them, and they don't need anything from us.
                 self.disconnect_all_peers_that_have_full_torrent();
             }
+        } else {
+            drop(g);
+        }
+        if became_finished {
+            self.shared.event_bus.emit(TorrentEventKind::Completed);
         }
         Ok(())
     }
@@ -1928,11 +1934,11 @@ impl PeerHandler {
                 .with_context(|| format!("error checking piece={index}"))?
             {
                 true => {
-                    {
+                    let became_finished = {
                         let mut g = state.lock_write("mark_piece_downloaded");
                         g.get_pieces_mut()?
-                            .mark_piece_hash_ok(chunk_info.piece_index);
-                    }
+                            .mark_piece_hash_ok(chunk_info.piece_index)
+                    };
 
                     // Global piece counters.
                     let piece_len = state.lengths.piece_length(chunk_info.piece_index) as u64;
@@ -1964,7 +1970,7 @@ impl PeerHandler {
 
                     trace!(piece = index, "successfully downloaded and verified");
 
-                    state.on_piece_completed(chunk_info.piece_index)?;
+                    state.on_piece_completed(chunk_info.piece_index, became_finished)?;
 
                     state.transmit_haves(chunk_info.piece_index);
                 }

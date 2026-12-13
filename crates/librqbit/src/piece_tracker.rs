@@ -230,8 +230,9 @@ impl PieceTracker {
     }
 
     /// Mark piece as downloaded after successful hash verification.
-    pub fn mark_piece_hash_ok(&mut self, piece: ValidPieceIndex) {
-        self.chunks.mark_piece_downloaded(piece);
+    /// Returns true if this piece completed all selected pieces.
+    pub fn mark_piece_hash_ok(&mut self, piece: ValidPieceIndex) -> bool {
+        self.chunks.mark_piece_downloaded(piece)
     }
 
     /// Mark piece as failed after hash verification failure - requeues the piece.
