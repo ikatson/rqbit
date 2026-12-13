@@ -1,7 +1,7 @@
 use std::{
     any::TypeId,
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -105,29 +105,12 @@ impl JsonSessionPersistenceStore {
     async fn flush(&self) -> anyhow::Result<()> {
         // we don't need the write lock technically, but we need to stop concurrent modifications
         let db_content = self.db_content.write().await;
-        let tmp_filename = format!("{}.tmp", self.db_filename.to_str().unwrap());
-        let mut tmp = tokio::fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&tmp_filename)
-            .await
-            .with_context(|| format!("error opening {tmp_filename:?}"))?;
-        trace!(?tmp_filename, "opened temp file");
-
         let mut buf = Vec::new();
         serde_json::to_writer(&mut buf, &*db_content).context("error serializing")?;
+        trace!(filename = ?self.db_filename, "serialized DB as JSON");
 
-        trace!(?tmp_filename, "serialized DB as JSON");
-        tmp.write_all(&buf)
-            .await
-            .with_context(|| format!("error writing {tmp_filename:?}"))?;
-        trace!(?tmp_filename, "wrote to temp file");
-
-        tokio::fs::rename(&tmp_filename, &self.db_filename)
-            .await
-            .context("error renaming persistence file")?;
-        trace!(filename=?self.db_filename, "wrote persistence");
+        atomic_write_file(&self.db_filename, &buf).await?;
+        trace!(filename = ?self.db_filename, "wrote persistence");
         Ok(())
     }
 
@@ -177,21 +160,8 @@ impl JsonSessionPersistenceStore {
 
         if write_torrent_file && !torrent_bytes.is_empty() {
             let torrent_bytes_file = self.torrent_bytes_filename(&torrent.info_hash());
-            match tokio::fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&torrent_bytes_file)
-                .await
-            {
-                Ok(mut f) => {
-                    if let Err(e) = f.write_all(&torrent_bytes).await {
-                        warn!(error=?e, file=?torrent_bytes_file, "error writing torrent bytes")
-                    }
-                }
-                Err(e) => {
-                    warn!(error=?e, file=?torrent_bytes_file, "error opening torrent bytes file")
-                }
+            if let Err(e) = atomic_write_file(&torrent_bytes_file, &torrent_bytes).await {
+                warn!(error=?e, file=?torrent_bytes_file, "error writing torrent bytes");
             }
         }
 
@@ -235,20 +205,7 @@ impl BitVFactory for JsonSessionPersistenceStore {
     ) -> anyhow::Result<Box<dyn BitV>> {
         let h = self.to_hash(id).await?;
         let filename = self.bitv_filename(&h);
-        let tmp_filename = format!("{}.tmp", filename.to_str().context("bug")?);
-        let mut dst = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp_filename)
-            .await
-            .with_context(|| format!("error opening {filename:?}"))?;
-        tokio::io::copy(&mut b.as_raw_slice(), &mut dst)
-            .await
-            .context("error writing bitslice to {filename:?}")?;
-        tokio::fs::rename(&tmp_filename, &filename)
-            .await
-            .with_context(|| format!("error renaming {tmp_filename:?} to {filename:?}"))?;
+        atomic_write_file(&filename, b.as_raw_slice()).await?;
         trace!(?filename, "stored initial check bitfield");
         Ok(DiskBackedBitV::new(filename.clone(), self.spawner.clone())
             .await
@@ -340,5 +297,113 @@ impl SessionPersistenceStore for JsonSessionPersistenceStore {
         torrent: &ManagedTorrentHandle,
     ) -> anyhow::Result<()> {
         self.update_db(id, torrent, false).await
+    }
+}
+
+async fn sync_parent_dir(path: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        match tokio::fs::File::open(parent).await {
+            Ok(dir) => {
+                if let Err(e) = dir.sync_all().await {
+                    debug!(?parent, error = %e, "failed to sync parent directory");
+                }
+            }
+            Err(e) => {
+                debug!(?parent, error = %e, "failed to open parent directory for sync");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+async fn atomic_write_file(path: &Path, data: &[u8]) -> anyhow::Result<()> {
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp_path = PathBuf::from(tmp_os);
+
+    let write_res: anyhow::Result<()> = async {
+        let mut tmp = tokio::fs::OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&tmp_path)
+            .await
+            .with_context(|| format!("error opening {tmp_path:?}"))?;
+        tmp.write_all(data)
+            .await
+            .with_context(|| format!("error writing {tmp_path:?}"))?;
+        tmp.sync_all()
+            .await
+            .with_context(|| format!("error syncing {tmp_path:?}"))?;
+        drop(tmp);
+        tokio::fs::rename(&tmp_path, path)
+            .await
+            .with_context(|| format!("error renaming {tmp_path:?} to {path:?}"))?;
+        Ok(())
+    }
+    .await;
+
+    if let Err(e) = write_res {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(e);
+    }
+
+    sync_parent_dir(path).await;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn test_atomic_write_file_create_and_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("session.json");
+        let tmp_path = dir.path().join("session.json.tmp");
+
+        atomic_write_file(&path, b"{\"torrents\":{}}")
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"torrents\":{}}");
+        assert!(!tmp_path.exists());
+
+        atomic_write_file(&path, b"{\"torrents\":{\"1\":{}}}")
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"{\"torrents\":{\"1\":{}}}");
+        assert!(!tmp_path.exists());
+    }
+
+    #[tokio::test]
+    async fn test_atomic_write_file_preserves_existing_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let existing = dir.path().join("session.json");
+        atomic_write_file(&existing, b"original").await.unwrap();
+
+        // Failing open due to missing parent directory leaves no stray .tmp file.
+        let missing_target = dir.path().join("nonexistent").join("session.json");
+        assert!(atomic_write_file(&missing_target, b"new").await.is_err());
+        assert!(
+            !dir.path()
+                .join("nonexistent")
+                .join("session.json.tmp")
+                .exists()
+        );
+
+        // Failing rename (target is an existing directory) removes the .tmp file.
+        let target_dir = dir.path().join("is_a_dir");
+        std::fs::create_dir(&target_dir).unwrap();
+        assert!(atomic_write_file(&target_dir, b"new").await.is_err());
+        assert!(!dir.path().join("is_a_dir.tmp").exists());
+
+        // If the temp file itself cannot be opened (pre-existing directory at .tmp),
+        // the original target file remains intact.
+        let tmp_blocker = dir.path().join("session.json.tmp");
+        std::fs::create_dir(&tmp_blocker).unwrap();
+        assert!(atomic_write_file(&existing, b"corrupted").await.is_err());
+        assert_eq!(std::fs::read(&existing).unwrap(), b"original");
     }
 }
