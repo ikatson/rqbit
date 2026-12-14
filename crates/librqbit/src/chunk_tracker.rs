@@ -269,7 +269,8 @@ impl ChunkTracker {
         }
     }
 
-    pub fn mark_piece_downloaded(&mut self, idx: ValidPieceIndex) {
+    pub fn mark_piece_downloaded(&mut self, idx: ValidPieceIndex) -> bool {
+        let was_finished = self.hns.finished();
         let id = idx.get() as usize;
         // While its hash was being checked the piece was neither in-flight nor have, and
         // anything that queues "selected and not have" - update_only_files() re-selecting
@@ -284,6 +285,7 @@ impl ChunkTracker {
                 self.hns.needed_bytes -= len;
             }
         }
+        !was_finished && self.hns.finished()
     }
 
     pub fn is_chunk_ready_to_upload(&self, chunk: &ChunkInfo) -> bool {
@@ -706,11 +708,51 @@ mod tests {
         assert!(ct.queue_pieces[0]);
 
         // The hash passes.
-        ct.mark_piece_downloaded(p0);
+        assert!(!ct.mark_piece_downloaded(p0));
         assert!(ct.is_piece_have(p0));
         assert!(
             !ct.queue_pieces[0],
             "a piece we have is still queued, so a second peer will download it again"
         );
+    }
+
+    #[test]
+    fn test_mark_piece_downloaded_became_finished() {
+        let piece_len = CHUNK_SIZE * 2;
+        let l = Lengths::new(piece_len as u64 * 3, piece_len).unwrap();
+        let files = vec![
+            FileInfo {
+                relative_filename: "0".into(),
+                offset_in_torrent: 0,
+                piece_range: 0..2,
+                len: piece_len as u64 * 2,
+                attrs: Default::default(),
+            },
+            FileInfo {
+                relative_filename: "1".into(),
+                offset_in_torrent: piece_len as u64 * 2,
+                piece_range: 2..3,
+                len: piece_len as u64,
+                attrs: Default::default(),
+            },
+        ];
+        let bf_len = l.piece_bitfield_bytes();
+        let have = BF::from_boxed_slice(vec![0u8; bf_len].into_boxed_slice());
+        let mut selected = BF::from_boxed_slice(vec![0u8; bf_len].into_boxed_slice());
+        // Select only file 0 (pieces 0 and 1); piece 2 is unselected.
+        selected.get_mut(0..2).unwrap().fill(true);
+        let mut ct = ChunkTracker::new(have.into_dyn(), selected, l, &files).unwrap();
+        let p0 = l.validate_piece_index(0).unwrap();
+        let p1 = l.validate_piece_index(1).unwrap();
+        let p2 = l.validate_piece_index(2).unwrap();
+
+        assert!(!ct.mark_piece_downloaded(p0));
+        assert!(!ct.is_finished());
+        assert!(ct.mark_piece_downloaded(p1));
+        assert!(ct.is_finished());
+
+        // Duplicate call or downloading an unselected piece must not report became_finished again.
+        assert!(!ct.mark_piece_downloaded(p1));
+        assert!(!ct.mark_piece_downloaded(p2));
     }
 }

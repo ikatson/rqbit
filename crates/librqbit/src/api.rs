@@ -357,6 +357,12 @@ impl Api {
         Ok(Default::default())
     }
 
+    pub fn api_events_subscribe(
+        &self,
+    ) -> tokio::sync::broadcast::Receiver<crate::events::TorrentEvent> {
+        self.session.subscribe_events()
+    }
+
     #[cfg(feature = "tracing-subscriber-utils")]
     pub fn api_log_lines_stream(
         &self,

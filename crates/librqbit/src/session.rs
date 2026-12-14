@@ -19,6 +19,7 @@ use crate::{
     create_torrent,
     create_torrent_file::CreateTorrentResult,
     dht_utils::{ReadMetainfoResult, read_metainfo_from_peer_receiver},
+    events::{SessionEventBus, TorrentEvent, TorrentEventKind},
     ip_ranges::IpRanges,
     limits::{Limits, LimitsConfig},
     listen::{Accept, ListenerOptions},
@@ -124,6 +125,7 @@ pub struct Session {
     // Lifecycle management
     cancellation_token: CancellationToken,
     _cancellation_token_drop_guard: DropGuard,
+    event_bus: SessionEventBus,
 
     // Runtime settings
     output_folder: PathBuf,
@@ -566,6 +568,10 @@ impl Session {
         &self.cancellation_token
     }
 
+    pub fn subscribe_events(&self) -> tokio::sync::broadcast::Receiver<TorrentEvent> {
+        self.event_bus.subscribe()
+    }
+
     pub fn client_name_and_version(&self) -> &str {
         &self.client_name_and_version
     }
@@ -796,6 +802,7 @@ impl Session {
                 db: RwLock::new(Default::default()),
                 _cancellation_token_drop_guard: token.clone().drop_guard(),
                 cancellation_token: token,
+                event_bus: SessionEventBus::new(),
                 announce_port: listen_result.as_ref().and_then(|l| l.announce_port),
                 listen_addr: listen_result.as_ref().map(|l| l.addr),
                 default_storage_factory: opts.default_storage_factory,
@@ -1076,7 +1083,7 @@ impl Session {
             .cloned()
             .collect::<Vec<_>>();
         for torrent in torrents {
-            if let Err(e) = torrent.pause() {
+            if let Err(e) = torrent.pause_internal() {
                 debug!("error pausing torrent: {e:#}");
             }
         }
@@ -1380,6 +1387,7 @@ impl Session {
                 },
                 connector: self.connector.clone(),
                 session: Arc::downgrade(self),
+                event_bus: self.event_bus.new_torrent_bus(id, info_hash),
                 magnet_name: name,
                 client_name_and_version: self.client_name_and_version.clone(),
             });
@@ -1413,6 +1421,8 @@ impl Session {
             self.db.write().torrents.remove(&id);
             return Err(e);
         }
+
+        managed_torrent.event_bus().emit(TorrentEventKind::Added);
 
         let _e = managed_torrent.shared.span.clone().entered();
 
@@ -1464,7 +1474,7 @@ impl Session {
             .remove(&id)
             .with_context(|| format!("torrent with id {id} did not exist"))?;
 
-        if let Err(e) = removed.pause() {
+        if let Err(e) = removed.pause_internal() {
             debug!("error pausing torrent before deletion: {e:#}")
         }
 
@@ -1505,7 +1515,12 @@ impl Session {
         }
 
         match (storage, delete_files) {
-            (Err(e), true) => return Err(e).context("torrent deleted, but could not delete files"),
+            (Err(e), true) => {
+                removed
+                    .event_bus()
+                    .emit(TorrentEventKind::Deleted { delete_files });
+                return Err(e).context("torrent deleted, but could not delete files");
+            }
             (Ok(storage), true) => {
                 debug!("will delete files");
                 remove_files_and_dirs(&metadata.file_infos, &storage);
@@ -1525,6 +1540,9 @@ impl Session {
         };
 
         info!(id, "deleted torrent");
+        removed
+            .event_bus()
+            .emit(TorrentEventKind::Deleted { delete_files });
         Ok(())
     }
 
@@ -1622,8 +1640,11 @@ impl Session {
     }
 
     pub async fn pause(&self, handle: &ManagedTorrentHandle) -> anyhow::Result<()> {
-        handle.pause()?;
+        let transitioned = handle.pause_internal()?;
         self.try_update_persistence_metadata(handle).await;
+        if transitioned {
+            handle.event_bus().emit(TorrentEventKind::Paused);
+        }
         Ok(())
     }
 

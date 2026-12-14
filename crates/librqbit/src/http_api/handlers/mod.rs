@@ -1,5 +1,6 @@
 mod configure;
 mod dht;
+mod events;
 mod logging;
 mod other;
 mod playlist;
@@ -46,6 +47,7 @@ async fn h_api_root(parts: Parts) -> impl IntoResponse {
             "GET /stats": "Global session stats",
             "GET /metrics": "Prometheus metrics",
             "GET /stream_logs": "Continuously stream logs",
+            "GET /events": "Server-Sent Events stream of torrent lifecycle events",
             "GET /web/": "Web UI",
             "GET /torrents/playlist": "Playlist for supported players",
             "GET /torrents/{id_or_infohash}": "Torrent details",
@@ -79,6 +81,7 @@ pub fn make_api_router(state: ApiState) -> Router {
     let mut api_router = Router::new()
         .route("/", get(h_api_root))
         .route("/stream_logs", get(logging::h_stream_logs))
+        .route("/events", get(events::h_events))
         .route("/rust_log", post(logging::h_set_rust_log))
         .route("/dht/stats", get(dht::h_dht_stats))
         .route("/dht/table", get(dht::h_dht_table))

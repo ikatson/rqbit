@@ -49,6 +49,7 @@ mod chunk_tracker;
 mod create_torrent_file;
 mod dht_utils;
 mod error;
+pub mod events;
 pub mod file_info;
 mod file_ops;
 #[cfg(feature = "http-api")]
@@ -88,6 +89,7 @@ pub use api::Api;
 pub use api_error::{ApiError, WithStatus, WithStatusError};
 pub use create_torrent_file::{CreateTorrentOptions, CreateTorrentResult, create_torrent};
 pub use dht;
+pub use events::{TorrentEvent, TorrentEventKind};
 pub use librqbit_core::spawn_utils::spawn as librqbit_spawn;
 pub use listen::{ListenerMode, ListenerOptions};
 pub use peer_connection::PeerConnectionOptions;
