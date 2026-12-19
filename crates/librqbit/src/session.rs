@@ -1812,6 +1812,11 @@ impl tracker_comms::TorrentStatsProvider for PeerRxTorrentInfo {
 
         tracker_comms::TrackerCommsStats {
             downloaded_bytes: stats.progress_bytes,
+            fetched_bytes: stats
+                .live
+                .as_ref()
+                .map(|l| l.snapshot.fetched_bytes)
+                .unwrap_or(0),
             total_bytes: stats.total_bytes,
             uploaded_bytes: stats.uploaded_bytes,
             torrent_state: match stats.state {

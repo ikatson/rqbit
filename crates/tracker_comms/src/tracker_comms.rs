@@ -51,6 +51,7 @@ pub enum TrackerCommsStatsState {
 pub struct TrackerCommsStats {
     pub uploaded_bytes: u64,
     pub downloaded_bytes: u64,
+    pub fetched_bytes: u64,
     pub total_bytes: u64,
     pub torrent_state: TrackerCommsStatsState,
 }
@@ -271,7 +272,7 @@ impl TrackerComms {
             peer_id: &self.peer_id,
             port: self.announce_port,
             uploaded: stats.uploaded_bytes,
-            downloaded: stats.downloaded_bytes,
+            downloaded: stats.fetched_bytes,
             left: stats.get_left_to_download_bytes(),
             compact: true,
             no_peer_id: false,
@@ -400,7 +401,7 @@ impl TrackerComms {
         let request = AnnounceFields {
             info_hash: self.info_hash,
             peer_id: self.peer_id,
-            downloaded: stats.downloaded_bytes,
+            downloaded: stats.fetched_bytes,
             left: stats.get_left_to_download_bytes(),
             uploaded: stats.uploaded_bytes,
             event: match stats.torrent_state {
