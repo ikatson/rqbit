@@ -65,6 +65,8 @@ Usage from CLI (requires a non-loopback listen address):
 rqbit --enable-mdns --http-api-listen-addr 0.0.0.0:3030 server start ...
 ```
 
+In the desktop app, open the "HTTP API" tab of the settings, set the listen address to e.g. `0.0.0.0:3030` and check "Advertise over mDNS".
+
 ## IPv6
 
 rqbit supports IPv6. By default it listens on all interfaces in dualstack mode. It can work even if there's no IPv6 enabled.

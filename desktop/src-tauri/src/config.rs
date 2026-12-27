@@ -140,6 +140,7 @@ pub struct RqbitDesktopConfigHttpApi {
     pub disable: bool,
     pub listen_addr: SocketAddr,
     pub read_only: bool,
+    pub enable_mdns: bool,
 }
 
 impl Default for RqbitDesktopConfigHttpApi {
@@ -148,6 +149,7 @@ impl Default for RqbitDesktopConfigHttpApi {
             disable: Default::default(),
             listen_addr: SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 3030)),
             read_only: false,
+            enable_mdns: false,
         }
     }
 }
@@ -215,6 +217,76 @@ impl RqbitDesktopConfig {
                 )
             }
         }
+        if self.http_api.enable_mdns {
+            if self.http_api.disable {
+                anyhow::bail!("if mDNS is enabled, you need to enable the HTTP API also.")
+            }
+            if self.http_api.listen_addr.ip().is_loopback() {
+                anyhow::bail!(
+                    "if mDNS is enabled, you need to set HTTP API IP to 0.0.0.0 or at least non-localhost address."
+                )
+            }
+        }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mdns_config(disable: bool, listen_addr: &str) -> RqbitDesktopConfig {
+        RqbitDesktopConfig {
+            http_api: RqbitDesktopConfigHttpApi {
+                disable,
+                listen_addr: listen_addr.parse().unwrap(),
+                enable_mdns: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn test_default_config_is_valid_with_mdns_disabled() {
+        let config = RqbitDesktopConfig::default();
+        assert!(!config.http_api.enable_mdns);
+        config.validate().unwrap();
+    }
+
+    #[test]
+    fn test_validate_mdns_requires_http_api() {
+        let err = mdns_config(true, "0.0.0.0:3030").validate().unwrap_err();
+        assert!(err.to_string().contains("enable the HTTP API"), "{err:#}");
+    }
+
+    #[test]
+    fn test_validate_mdns_requires_non_loopback() {
+        for addr in ["127.0.0.1:3030", "[::1]:3030"] {
+            let err = mdns_config(false, addr).validate().unwrap_err();
+            assert!(err.to_string().contains("non-localhost"), "{addr}: {err:#}");
+        }
+        for addr in ["0.0.0.0:3030", "[::]:3030", "192.168.1.2:3030"] {
+            mdns_config(false, addr).validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn test_load_config_without_enable_mdns() {
+        // Serialize a full config and drop the field, as if it was written by an older version.
+        let mut config = mdns_config(false, "0.0.0.0:4040");
+        config.http_api.read_only = true;
+        let mut json = serde_json::to_value(&config).unwrap();
+        json["http_api"]
+            .as_object_mut()
+            .unwrap()
+            .remove("enable_mdns")
+            .unwrap();
+
+        let loaded: RqbitDesktopConfig = serde_json::from_value(json).unwrap();
+
+        // Everything else must be preserved.
+        config.http_api.enable_mdns = false;
+        assert!(loaded == config);
     }
 }

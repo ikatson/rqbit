@@ -346,6 +346,13 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
             onChange={handleInputChange}
             help={`You'll access the API at http://${config.http_api.listen_addr}`}
           />
+          <FormCheck
+            label="Advertise over mDNS"
+            name="http_api.enable_mdns"
+            checked={config.http_api.enable_mdns}
+            onChange={handleToggleChange}
+            help={`If enabled, the Web UI will be available on your LAN at http://rqbit.local:${config.http_api.listen_addr.split(":").pop()}/web/. Requires the HTTP API to be enabled and to listen on a non-localhost address, e.g. 0.0.0.0:3030.`}
+          />
         </Fieldset>
       ),
     },
