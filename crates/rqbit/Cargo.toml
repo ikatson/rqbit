@@ -33,6 +33,7 @@ librqbit = { workspace = true, features = [
     "http-api-client",
     "tracing-subscriber-utils",
     "upnp-serve-adapter",
+    "mdns",
     "watch",
 ] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
@@ -54,7 +55,6 @@ bytes.workspace = true
 openssl = { workspace = true, features = ["vendored"], optional = true }
 upnp-serve.workspace = true
 metrics-exporter-prometheus = { workspace = true, optional = true }
-mdns-sd.workspace = true
 libc.workspace = true
 signal-hook.workspace = true
 tokio-util.workspace = true
