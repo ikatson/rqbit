@@ -4,7 +4,7 @@ export const FormCheckbox: React.FC<{
   checked: boolean;
   label: string;
   name: string;
-  help?: string;
+  help?: React.ReactNode;
   disabled?: boolean;
   inputType?: "checkbox" | "switch";
   onChange?: ChangeEventHandler<HTMLInputElement>;
