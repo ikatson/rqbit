@@ -30,6 +30,7 @@ interface RqbitDesktopConfigHttpApi {
   listen_addr: SocketAddr;
   read_only: boolean;
   cors_enable_all: boolean;
+  enable_mdns: boolean;
 }
 
 interface RqbitDesktopConfigUpnp {

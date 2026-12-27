@@ -22,6 +22,7 @@ librqbit = { workspace = true, features = [
     "http-api",
     "webui",
     "upnp-serve-adapter",
+    "mdns",
     "prometheus",
     "default-tls"
 

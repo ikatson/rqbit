@@ -18,7 +18,7 @@ const FormCheck: React.FC<{
   checked: boolean;
   onChange: React.ChangeEventHandler<HTMLInputElement>;
   disabled?: boolean;
-  help?: string;
+  help?: React.ReactNode;
 }> = ({ label, name, checked, onChange, disabled, help }) => {
   return (
     <FormCheckbox
@@ -137,6 +137,10 @@ export const ConfigModal: React.FC<{
       },
     );
   };
+
+  const httpApiPort =
+    config.http_api.listen_addr.match(/:(\d+)$/)?.[1] ?? "3030";
+  const mdnsUrl = `http://rqbit.local:${httpApiPort}/web/`;
 
   const tabs: ConfigTab[] = [
     {
@@ -345,6 +349,26 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
             disabled={config.http_api.disable}
             onChange={handleInputChange}
             help={`You'll access the API at http://${config.http_api.listen_addr}`}
+          />
+          <FormCheck
+            label="Advertise over mDNS"
+            name="http_api.enable_mdns"
+            checked={config.http_api.enable_mdns}
+            onChange={handleToggleChange}
+            help={
+              <>
+                If enabled, the Web UI will be available on your LAN at{" "}
+                <a
+                  href={mdnsUrl}
+                  target="_blank"
+                  className="text-blue-600 dark:text-blue-500 hover:underline"
+                >
+                  {mdnsUrl}
+                </a>
+                . Requires the HTTP API to be enabled and to listen on a
+                non-localhost address, e.g. 0.0.0.0:{httpApiPort}.
+              </>
+            }
           />
         </Fieldset>
       ),

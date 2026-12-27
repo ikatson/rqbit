@@ -22,6 +22,7 @@ use librqbit::{
     },
     dht::DhtPersistenceConfig,
     http_api_types::{PeerStatsFilter, PeerStatsSnapshot},
+    mdns::advertise_http_api,
     session_stats::snapshot::SessionStatsSnapshot,
     tracing_subscriber_config_utils::{InitLoggingOptions, InitLoggingResult, init_logging},
 };
@@ -173,9 +174,18 @@ async fn api_from_config(
         } else {
             None
         };
+        let enable_mdns = config.http_api.enable_mdns;
         let http_api_task = async move {
             let listener = TcpListener::bind_tcp(listen_addr, Default::default())
                 .with_context(|| format!("error listening on {}", listen_addr))?;
+            // Stopping the session drops this, which withdraws the advertisement.
+            let _mdns_advertisement = if enable_mdns {
+                advertise_http_api(listener.bind_addr())
+                    .inspect_err(|e| warn!("error advertising HTTP API over mDNS: {e:#}"))
+                    .ok()
+            } else {
+                None
+            };
             librqbit::http_api::HttpApi::new(api.clone(), Some(http_api_opts))
                 .make_http_api_and_run(listener, upnp_router)
                 .await

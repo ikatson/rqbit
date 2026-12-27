@@ -18,6 +18,7 @@ tokio-console = ["console-subscriber", "tokio/tracing"]
 http-api = ["axum", "tower-http"]
 http-api-client = []
 upnp-serve-adapter = ["upnp-serve"]
+mdns = ["mdns-sd"]
 webui = []
 timed_existence = []
 default-tls = [
@@ -56,6 +57,7 @@ sha1w.workspace = true
 dht.workspace = true
 librqbit-upnp.workspace = true
 upnp-serve = { workspace = true, optional = true }
+mdns-sd = { workspace = true, optional = true }
 
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "fs", "io-util"] }
 governor.workspace = true
