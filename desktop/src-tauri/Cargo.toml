@@ -36,9 +36,14 @@ tracing.workspace = true
 serde_with.workspace = true
 parking_lot.workspace = true
 gethostname.workspace = true
+tauri-plugin-deep-link.workspace = true
 tauri-plugin-shell.workspace = true
 metrics-exporter-prometheus.workspace = true
 librqbit-dualstack-sockets.workspace = true
+
+# On macOS the OS already guarantees a single instance of an app bundle.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = { workspace = true, features = ["deep-link"] }
 
 [features]
 # this feature is used for production builds or when `devPath` points to the filesystem

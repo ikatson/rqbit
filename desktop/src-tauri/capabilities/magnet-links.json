@@ -1,0 +1,6 @@
+{
+  "identifier": "magnet-links",
+  "description": "Lets the UI know when the OS asks the app to open a magnet link",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}
