@@ -35,6 +35,11 @@ export interface UIStore {
   detailsModalTorrentId: number | null;
   openDetailsModal: (id: number) => void;
   closeDetailsModal: () => void;
+
+  // Magnets / URLs waiting to be added. The "Add Torrent" dialog is shown for the first one.
+  magnetQueue: string[];
+  enqueueMagnet: (magnet: string) => void;
+  dequeueMagnet: (magnet: string) => void;
 }
 
 export const useUIStore = create<UIStore>((set, get) => ({
@@ -182,4 +187,14 @@ export const useUIStore = create<UIStore>((set, get) => ({
       lastSelectedId: id,
     }),
   closeDetailsModal: () => set({ detailsModalTorrentId: null }),
+
+  magnetQueue: [],
+  enqueueMagnet: (magnet) => {
+    const { magnetQueue } = get();
+    if (!magnetQueue.includes(magnet)) {
+      set({ magnetQueue: [...magnetQueue, magnet] });
+    }
+  },
+  dequeueMagnet: (magnet) =>
+    set({ magnetQueue: get().magnetQueue.filter((m) => m !== magnet) }),
 }));

@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { RqbitWebUI } from "rqbit-webui/src/rqbit-web";
 import { CurrentDesktopState, RqbitDesktopConfig } from "./configuration";
 import { ConfigModal } from "./configure";
 import { IconButton } from "rqbit-webui/src/components/buttons/IconButton";
 import { BsSliders2 } from "react-icons/bs";
 import { APIContext } from "rqbit-webui/src/context";
-import { makeAPI } from "./api";
+import { useUIStore } from "rqbit-webui/src/stores/uiStore";
+import { invokeAPI, makeAPI } from "./api";
 
 export const RqbitDesktop: React.FC<{
   version: string;
@@ -17,6 +19,24 @@ export const RqbitDesktop: React.FC<{
     currentState.config ?? defaultConfig,
   );
   let [configurationOpened, setConfigurationOpened] = useState<boolean>(false);
+
+  const enqueueMagnet = useUIStore((state) => state.enqueueMagnet);
+
+  // Show the "Add Torrent" dialog for magnet links opened through the OS.
+  useEffect(() => {
+    const takePendingMagnets = async () => {
+      const magnets = await invokeAPI<string[]>("take_pending_magnets");
+      magnets.forEach(enqueueMagnet);
+    };
+
+    const unlisten = listen("magnets-pending", takePendingMagnets);
+    // Links that arrived before we started listening, e.g. the one that launched the app.
+    unlisten.then(takePendingMagnets).catch(console.error);
+
+    return () => {
+      unlisten.then((f) => f()).catch(console.error);
+    };
+  }, [enqueueMagnet]);
 
   const configButton = (
     <IconButton

@@ -6,32 +6,36 @@ import { Button } from "./Button";
 import { ModalBody } from "../modal/ModalBody";
 import { ModalFooter } from "../modal/ModalFooter";
 import { FormInput } from "../forms/FormInput";
+import { useUIStore } from "../../stores/uiStore";
 
 export const MagnetInput = ({ className }: { className?: string }) => {
-  const [magnet, setMagnet] = useState<string | null>(null);
+  const magnet = useUIStore((state) => state.magnetQueue[0] ?? null);
+  const enqueueMagnet = useUIStore((state) => state.enqueueMagnet);
+  const dequeueMagnet = useUIStore((state) => state.dequeueMagnet);
   const [inputValue, setInputValue] = useState("");
   const [modalIsOpen, setModalIsOpen] = useState(false);
 
   const submit = () => {
-    setMagnet(inputValue);
+    enqueueMagnet(inputValue);
     setInputValue("");
     setModalIsOpen(false);
   };
 
   const clear = () => {
     setModalIsOpen(false);
-    setMagnet(null);
   };
 
   return (
     <>
       <UploadButton
+        // Start from a clean state for every magnet in the queue.
+        key={magnet}
         onClick={() => {
           setModalIsOpen(true);
         }}
         data={magnet}
         className={`group ${className}`}
-        resetData={() => setMagnet(null)}
+        resetData={() => magnet !== null && dequeueMagnet(magnet)}
       >
         <CgLink className="text-blue-500 group-hover:text-white dark:text-white" />
         <div>Add Torrent from Magnet / URL</div>

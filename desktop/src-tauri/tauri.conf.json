@@ -19,7 +19,13 @@
   "productName": "rqbit-desktop",
   "mainBinaryName": "rqbit-desktop",
   "identifier": "com.rqbit.desktop",
-  "plugins": {},
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["magnet"]
+      }
+    }
+  },
   "app": {
     "windows": [
       {

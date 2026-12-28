@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod magnet_links;
 
 use std::{
     fs::{File, OpenOptions},
@@ -26,8 +27,10 @@ use librqbit::{
     tracing_subscriber_config_utils::{InitLoggingOptions, InitLoggingResult, init_logging},
 };
 use librqbit_dualstack_sockets::TcpListener;
+use magnet_links::{PendingMagnets, take_pending_magnets};
 use parking_lot::RwLock;
 use serde::Serialize;
+use tauri::Manager;
 use tracing::{debug_span, error, info, warn};
 
 struct StateShared {
@@ -430,17 +433,26 @@ async fn start() {
         Err(e) => warn!("failed increasing open file limit: {:#}", e),
     };
 
-    let state = State::new(init_logging_result).await;
+    let builder = tauri::Builder::default();
 
-    tauri::Builder::default()
+    // On Windows and Linux opening a link launches a new process. This plugin passes the link on
+    // to the already running one, if any, and exits. It must be the first plugin registered.
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        magnet_links::focus_main_window(app)
+    }));
+
+    let app = builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_shell::init())
-        .manage(state)
+        .manage(PendingMagnets::default())
         .invoke_handler(tauri::generate_handler![
             config_change,
             config_current,
             config_default,
             get_version,
             stats,
+            take_pending_magnets,
             torrent_action_configure,
             torrent_action_delete,
             torrent_action_forget,
@@ -454,8 +466,16 @@ async fn start() {
             torrent_stats,
             torrents_list,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    magnet_links::init(app.handle());
+
+    // Start the session only after build(): that's where a second instance exits, and it must not
+    // touch the ports and the persistence files of the running one.
+    app.manage(State::new(init_logging_result).await);
+
+    app.run(|_, _| {});
 }
 
 fn main() {
