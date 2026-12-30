@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { JSX, useState } from "react";
 import { BsBodyText, BsMoon, BsSliders2, BsSun } from "react-icons/bs";
 import { IconButton } from "./buttons/IconButton";
@@ -33,7 +34,10 @@ export const SettingsButtons: React.FC<SettingsButtonsProps> = ({
       ))}
       {showBuiltInConfigButton && (
         <>
-          <IconButton onClick={() => setConfigOpen(true)} title="Configure">
+          <IconButton
+            onClick={() => setConfigOpen(true)}
+            title={t("config.title")}
+          >
             <BsSliders2 />
           </IconButton>
           <ConfigModal
@@ -42,10 +46,10 @@ export const SettingsButtons: React.FC<SettingsButtonsProps> = ({
           />
         </>
       )}
-      <IconButton onClick={onLogsClick} title="View logs">
+      <IconButton onClick={onLogsClick} title={t("settings.logs")}>
         <BsBodyText />
       </IconButton>
-      <IconButton onClick={handleDarkModeToggle} title="Toggle dark mode">
+      <IconButton onClick={handleDarkModeToggle} title={t("settings.darkMode")}>
         {isDark ? <BsSun /> : <BsMoon />}
       </IconButton>
       <ViewModeToggle />

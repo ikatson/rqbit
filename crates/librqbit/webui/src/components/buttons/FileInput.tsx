@@ -2,6 +2,7 @@ import { RefObject, useContext, useRef, useState } from "react";
 import { UploadButton } from "./UploadButton";
 import { CgFileAdd } from "react-icons/cg";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { useTorrentStore } from "../../stores/torrentStore";
 
 export const FileInput = ({ className }: { className?: string }) => {
@@ -71,7 +72,7 @@ export const FileInput = ({ className }: { className?: string }) => {
         className={`group ${className}`}
       >
         <CgFileAdd className="text-blue-500 group-hover:text-white dark:text-white" />
-        <div>Upload .torrent File</div>
+        <div>{t("action.uploadTorrent")}</div>
       </UploadButton>
     </>
   );

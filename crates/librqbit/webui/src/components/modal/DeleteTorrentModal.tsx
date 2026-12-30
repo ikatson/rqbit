@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { TorrentListItem } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { ErrorWithLabel } from "../../rqbit-web";
 import { useTorrentStore } from "../../stores/torrentStore";
 import { useUIStore } from "../../stores/uiStore";
@@ -53,7 +54,7 @@ export const DeleteTorrentModal: React.FC<{
 
     if (errors.length > 0) {
       setError({
-        text: `Failed to delete ${errors.length} torrent${errors.length > 1 ? "s" : ""}`,
+        text: t("dialog.deleteError", { count: errors.length }),
         details: { text: errors.join("\n") },
       });
       setDeleting(false);
@@ -65,17 +66,15 @@ export const DeleteTorrentModal: React.FC<{
   };
 
   const isBulk = torrents.length > 1;
-  const title = isBulk
-    ? `Delete ${torrents.length} torrents`
-    : "Delete torrent";
+  const title = t("dialog.deleteTitle", { count: torrents.length });
 
   return (
     <Modal isOpen={show} onClose={onHide} title={title}>
       <ModalBody>
         <p className="text-gray-700 dark:text-slate-300 mb-3">
           {isBulk
-            ? "Are you sure you want to delete the following torrents?"
-            : "Are you sure you want to delete this torrent?"}
+            ? t("dialog.confirmDeleteMultiple")
+            : t("dialog.confirmDeleteSingle")}
         </p>
 
         <div
@@ -91,7 +90,8 @@ export const DeleteTorrentModal: React.FC<{
                 title={torrent.name ?? undefined}
               >
                 <span className="font-medium">
-                  {torrent.name || `Torrent #${torrent.id}`}
+                  {torrent.name ||
+                    t("dialog.torrentNumber", { id: torrent.id })}
                 </span>
               </li>
             ))}
@@ -110,7 +110,7 @@ export const DeleteTorrentModal: React.FC<{
             htmlFor="deleteFiles"
             className="ml-2 text-gray-700 dark:text-slate-300"
           >
-            Also delete downloaded files
+            {t("dialog.deleteFiles")}
           </label>
         </div>
 
@@ -120,10 +120,10 @@ export const DeleteTorrentModal: React.FC<{
       <ModalFooter>
         {deleting && <Spinner />}
         <Button variant="cancel" onClick={close}>
-          Cancel
+          {t("action.cancel")}
         </Button>
         <Button variant="danger" onClick={deleteTorrents} disabled={deleting}>
-          {isBulk ? `Delete ${torrents.length} Torrents` : "Delete Torrent"}
+          {t("action.deleteTorrent", { count: torrents.length })}
         </Button>
       </ModalFooter>
     </Modal>

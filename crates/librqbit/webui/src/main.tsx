@@ -4,6 +4,7 @@ import { RqbitWebUI } from "./rqbit-web";
 import { customSetInterval } from "./helper/customSetInterval";
 import { APIContext } from "./context";
 import { API } from "./http-api";
+import { t } from "./i18n";
 import "./globals.css";
 
 const RootWithVersion = () => {
@@ -16,8 +17,7 @@ const RootWithVersion = () => {
             if (prev == version) {
               return prev;
             }
-            const title = `rqbit web - v${version}`;
-            document.title = title;
+            document.title = t("header.webTitle", { version });
             return version;
           });
           return 60000;

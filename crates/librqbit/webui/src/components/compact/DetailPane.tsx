@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState } from "react";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { loopUntilSuccess } from "../../helper/loopUntilSuccess";
 import { useUIStore } from "../../stores/uiStore";
 import { useTorrentStore } from "../../stores/torrentStore";
@@ -20,7 +21,7 @@ export const DetailPane: React.FC = () => {
   if (selectedCount === 0) {
     return (
       <div className="h-full border-t border-divider bg-surface-raised flex items-center justify-center">
-        <p className="text-tertiary">Select a torrent to view details</p>
+        <p className="text-tertiary">{t("compact.selectForDetails")}</p>
       </div>
     );
   }
@@ -28,7 +29,9 @@ export const DetailPane: React.FC = () => {
   if (selectedCount > 1) {
     return (
       <div className="h-full border-t border-divider bg-surface-raised flex items-center justify-center">
-        <p className="text-tertiary">{selectedCount} torrents selected</p>
+        <p className="text-tertiary">
+          {t("compact.torrentsSelected", { count: selectedCount })}
+        </p>
       </div>
     );
   }
@@ -40,19 +43,19 @@ export const DetailPane: React.FC = () => {
       <TabList className="bg-surface-raised">
         <TabButton
           id="overview"
-          label="Overview"
+          label={t("compact.overview")}
           active={activeTab === "overview"}
           onClick={() => setActiveTab("overview")}
         />
         <TabButton
           id="files"
-          label="Files"
+          label={t("compact.files")}
           active={activeTab === "files"}
           onClick={() => setActiveTab("files")}
         />
         <TabButton
           id="peers"
-          label="Peers"
+          label={t("compact.peers")}
           active={activeTab === "peers"}
           onClick={() => setActiveTab("peers")}
         />

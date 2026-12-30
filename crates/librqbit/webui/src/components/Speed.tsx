@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import {
   TorrentStats,
   STATE_INITIALIZING,
@@ -11,11 +12,11 @@ export const Speed: React.FC<{ statsResponse: TorrentStats }> = ({
 }) => {
   switch (statsResponse.state) {
     case STATE_PAUSED:
-      return <span className="text-secondary">Paused</span>;
+      return <span className="text-secondary">{t("status.paused")}</span>;
     case STATE_INITIALIZING:
-      return <span className="text-warning">Checking files</span>;
+      return <span className="text-warning">{t("status.checking")}</span>;
     case STATE_ERROR:
-      return <span className="text-error">Error</span>;
+      return <span className="text-error">{t("status.error")}</span>;
   }
   // Unknown state
   if (statsResponse.state != "live" || statsResponse.live === null) {

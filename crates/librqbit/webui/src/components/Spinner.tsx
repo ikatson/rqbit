@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 export const Spinner = ({
   label,
   className,
@@ -26,7 +27,7 @@ export const Spinner = ({
       {label ? (
         <span>{label} ...</span>
       ) : (
-        <span className="sr-only">Loading...</span>
+        <span className="sr-only">{t("list.loadingShort")}</span>
       )}
     </div>
   );

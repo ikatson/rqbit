@@ -1,45 +1,36 @@
+import { t } from "../i18n";
 // Shared torrent filtering and sorting utilities
 
 import { TorrentListItem } from "../api-types";
 
 // Sort types
 export type TorrentSortColumn =
-  | "id"
-  | "name"
-  | "size"
-  | "progress"
-  | "downSpeed"
-  | "upSpeed"
-  | "eta";
+  "id" | "name" | "size" | "progress" | "downSpeed" | "upSpeed" | "eta";
 
 export type SortDirection = "asc" | "desc";
 
 // Status filter types
 export type StatusFilter =
-  | "all"
-  | "downloading"
-  | "seeding"
-  | "paused"
-  | "error";
+  "all" | "downloading" | "seeding" | "paused" | "error";
 
 // Sort column display labels
 export const SORT_COLUMN_LABELS: Record<TorrentSortColumn, string> = {
-  id: "ID",
-  name: "Name",
-  size: "Size",
-  progress: "Progress",
-  downSpeed: "Down Speed",
-  upSpeed: "Up Speed",
-  eta: "ETA",
+  id: t("sort.id"),
+  name: t("sort.name"),
+  size: t("sort.size"),
+  progress: t("sort.progress"),
+  downSpeed: t("sort.downSpeed"),
+  upSpeed: t("sort.upSpeed"),
+  eta: t("sort.eta"),
 };
 
 // Status filter display labels
 export const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
-  all: "All",
-  downloading: "Downloading",
-  seeding: "Seeding",
-  paused: "Paused",
-  error: "Error",
+  all: t("status.all"),
+  downloading: t("status.downloading"),
+  seeding: t("status.seeding"),
+  paused: t("status.paused"),
+  error: t("status.error"),
 };
 
 // Get sort value for a torrent

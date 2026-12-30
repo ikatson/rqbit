@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { ErrorComponent } from "../ErrorComponent";
 import { LogStream } from "../LogStream";
 import { Modal } from "./Modal";
@@ -20,7 +21,7 @@ export const LogStreamModal: React.FC<Props> = ({ show, onClose }) => {
     <Modal
       isOpen={show}
       onClose={onClose}
-      title="rqbit server logs"
+      title={t("dialog.serverLogs")}
       className="max-w-7xl"
     >
       <ModalBody>
@@ -28,13 +29,13 @@ export const LogStreamModal: React.FC<Props> = ({ show, onClose }) => {
           <LogStream url={logsUrl} />
         ) : (
           <ErrorComponent
-            error={{ text: "HTTP API not available to stream logs" }}
+            error={{ text: t("dialog.logsUnavailable") }}
           ></ErrorComponent>
         )}
       </ModalBody>
       <ModalFooter>
         <Button variant="primary" onClick={onClose}>
-          Close
+          {t("action.close")}
         </Button>
       </ModalFooter>
     </Modal>

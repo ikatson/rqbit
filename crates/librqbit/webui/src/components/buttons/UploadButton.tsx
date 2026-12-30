@@ -4,6 +4,7 @@ import {
   ErrorDetails as ApiErrorDetails,
 } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { ErrorWithLabel } from "../../rqbit-web";
 import { FileSelectionModal } from "../modal/FileSelectionModal";
 import { Button } from "./Button";
@@ -28,21 +29,21 @@ export const UploadButton: React.FC<{
       return;
     }
 
-    let t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       setLoading(true);
       try {
         const response = await API.uploadTorrent(data, { list_only: true });
         setListTorrentResponse(response);
       } catch (e) {
         setListTorrentError({
-          text: "Error listing torrent files",
+          text: t("action.listFilesError"),
           details: e as ApiErrorDetails,
         });
       } finally {
         setLoading(false);
       }
     }, 0);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [data]);
 
   const clear = () => {

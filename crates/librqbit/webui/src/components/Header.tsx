@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { FileInput } from "./buttons/FileInput";
 import { MagnetInput } from "./buttons/MagnetInput";
 
@@ -16,7 +17,7 @@ export const Header = ({
   return (
     <header className="bg-surface-raised drop-shadow-lg flex flex-wrap justify-center lg:justify-between items-center">
       <div className="flex flex-nowrap items-center justify-between m-2">
-        <Logo className="w-10 h-10 p-1" alt="logo" />
+        <Logo className="w-10 h-10 p-1" alt={t("header.logo")} />
         <h1 className="flex items-center">
           <div className="text-3xl font-bold">{title}</div>
           <div className="bg-primary/10 text-primary text-xl font-semibold me-2 px-2.5 py-0.5 rounded ms-2">

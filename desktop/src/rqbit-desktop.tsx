@@ -5,6 +5,7 @@ import { ConfigModal } from "./configure";
 import { IconButton } from "rqbit-webui/src/components/buttons/IconButton";
 import { BsSliders2 } from "react-icons/bs";
 import { APIContext } from "rqbit-webui/src/context";
+import { t } from "rqbit-webui/src/i18n";
 import { makeAPI } from "./api";
 
 export const RqbitDesktop: React.FC<{
@@ -20,6 +21,7 @@ export const RqbitDesktop: React.FC<{
 
   const configButton = (
     <IconButton
+      title={t("desktop.configure")}
       onClick={() => {
         setConfigurationOpened(true);
       }}
@@ -32,7 +34,7 @@ export const RqbitDesktop: React.FC<{
     <APIContext.Provider value={makeAPI(config)}>
       {configured && (
         <RqbitWebUI
-          title={`Rqbit Desktop`}
+          title={t("desktop.title")}
           version={version}
           menuButtons={[configButton]}
         ></RqbitWebUI>

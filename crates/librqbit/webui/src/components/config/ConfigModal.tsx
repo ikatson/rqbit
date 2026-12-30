@@ -1,4 +1,6 @@
 import React, { useContext, useEffect, useState } from "react";
+import { Trans } from "react-i18next";
+import { t } from "../../i18n";
 import { TabbedConfigModal } from "../modal/TabbedConfigModal";
 import { RateLimitsTab } from "./RateLimitsTab";
 import { APIContext } from "../../context";
@@ -36,7 +38,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
           setLimits(config);
         })
         .catch((e: ErrorDetails) => {
-          setError({ text: "Error loading limits", details: e });
+          setError({ text: t("config.loadLimitsError"), details: e });
         })
         .finally(() => setLoading(false));
     }
@@ -49,7 +51,10 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
       await API.setLimits(limits);
       onClose();
     } catch (e) {
-      setError({ text: "Error saving limits", details: e as ErrorDetails });
+      setError({
+        text: t("config.saveLimitsError"),
+        details: e as ErrorDetails,
+      });
     } finally {
       setSaving(false);
     }
@@ -57,7 +62,7 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
 
   if (loading && isOpen) {
     return (
-      <Modal isOpen={isOpen} onClose={onClose} title="Configure">
+      <Modal isOpen={isOpen} onClose={onClose} title={t("config.title")}>
         <ModalBody>
           <div className="flex justify-center p-4">
             <Spinner />
@@ -71,11 +76,11 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
     <TabbedConfigModal
       isOpen={isOpen}
       onClose={onClose}
-      title="Configure"
+      title={t("config.title")}
       tabs={[
         {
           id: "limits",
-          label: "Rate Limits",
+          label: t("config.rateLimitsTab"),
           content: (
             <RateLimitsTab
               downloadBps={limits.download_bps}
@@ -91,23 +96,30 @@ export const ConfigModal: React.FC<ConfigModalProps> = ({
         },
         {
           id: "other",
-          label: "Other",
+          label: t("config.otherTab"),
           content: (
             <div className="text-secondary py-2">
               <p>
-                All other parameters (DHT, connections, persistence, etc.) can
-                be configured via{" "}
-                <code className="bg-surface-sunken px-1 rounded text-sm">
-                  rqbit
-                </code>{" "}
-                CLI arguments when starting the server.
+                <Trans
+                  i18nKey="config.otherParameters"
+                  components={{
+                    code: (
+                      <code className="bg-surface-sunken px-1 rounded text-sm" />
+                    ),
+                  }}
+                  values={{ command: "rqbit" }}
+                />
               </p>
               <p className="mt-2">
-                Run{" "}
-                <code className="bg-surface-sunken px-1 rounded text-sm">
-                  rqbit --help
-                </code>{" "}
-                to see all available options.
+                <Trans
+                  i18nKey="config.help"
+                  components={{
+                    code: (
+                      <code className="bg-surface-sunken px-1 rounded text-sm" />
+                    ),
+                  }}
+                  values={{ command: "rqbit --help" }}
+                />
               </p>
             </div>
           ),

@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { RqbitDesktopConfig } from "./configuration";
 import { invokeAPI } from "./api";
 import { ErrorDetails } from "rqbit-webui/src/api-types";
+import { t } from "rqbit-webui/src/i18n";
 import { ErrorWithLabel } from "rqbit-webui/src/rqbit-web";
 import { FormCheckbox } from "rqbit-webui/src/components/forms/FormCheckbox";
 import { FormInput as FI } from "rqbit-webui/src/components/forms/FormInput";
@@ -131,7 +132,7 @@ export const ConfigModal: React.FC<{
       (e: ErrorDetails) => {
         setLoading(false);
         setError({
-          text: "Error saving configuration",
+          text: t("desktop.saveError"),
           details: e,
         });
       },
@@ -141,27 +142,25 @@ export const ConfigModal: React.FC<{
   const tabs: ConfigTab[] = [
     {
       id: "home",
-      label: "Home",
+      label: t("desktop.homeTab"),
       content: (
         <Fieldset>
           <FormInput
-            label="Default download folder"
+            label={t("desktop.downloadFolder")}
             name="default_download_location"
             value={config.default_download_location}
             inputType="text"
             onChange={handleInputChange}
-            help="Where to download torrents by default. You can override this per torrent."
+            help={t("desktop.downloadFolderHelp")}
           />
           {defaultConfig.disable_upload !== undefined &&
             config.disable_upload !== undefined && (
               <FormCheck
-                label="Disable upload"
+                label={t("desktop.disableUpload")}
                 name="disable_upload"
                 checked={config.disable_upload}
                 onChange={handleToggleChange}
-                help="Disable uploading entirely. If this is set, rqbit won't share piece availability and will disconnect on download request.
-
-Might be useful e.g. if rqbit upload consumes all your upload bandwidth and interferes with your other Internet usage."
+                help={t("desktop.disableUploadHelp")}
               />
             )}
         </Fieldset>
@@ -169,50 +168,50 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
     },
     {
       id: "dht",
-      label: "DHT",
+      label: t("desktop.dhtTab"),
       content: (
         <Fieldset>
           <FormCheck
-            label="Enable DHT"
+            label={t("desktop.enableDht")}
             name="dht.disable"
             checked={!config.dht.disable}
             onChange={handleToggleChange}
-            help="DHT is required to read magnet links. There's no good reason to disable it, unless you know what you are doing."
+            help={t("desktop.enableDhtHelp")}
           />
           <FormCheck
-            label="Enable DHT persistence"
+            label={t("desktop.dhtPersistence")}
             name="dht.disable_persistence"
             checked={!config.dht.disable_persistence}
             onChange={handleToggleChange}
             disabled={config.dht.disable}
-            help="Enable to store DHT state in a file periodically. If disabled, DHT will bootstrap from scratch on restart."
+            help={t("desktop.dhtPersistenceHelp")}
           />
           <FormInput
-            label="Persistence filename"
+            label={t("desktop.dhtFilename")}
             name="dht.persistence_filename"
             value={config.dht.persistence_filename}
             inputType="text"
             disabled={config.dht.disable}
             onChange={handleInputChange}
-            help="The filename to store DHT state into"
+            help={t("desktop.dhtFilenameHelp")}
           />
         </Fieldset>
       ),
     },
     {
       id: "session",
-      label: "Session",
+      label: t("desktop.sessionTab"),
       content: (
         <Fieldset>
           <FormCheck
-            label="Enable persistence"
+            label={t("desktop.sessionPersistence")}
             name="persistence.disable"
             checked={!config.persistence.disable}
             onChange={handleToggleChange}
-            help="If you disable session persistence, rqbit won't remember the torrents you had before restart."
+            help={t("desktop.sessionPersistenceHelp")}
           />
           <FormInput
-            label="Persistence folder"
+            label={t("desktop.persistenceFolder")}
             name="persistence.folder"
             inputType="text"
             value={config.persistence.folder}
@@ -220,11 +219,11 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
             disabled={config.persistence.disable}
           />
           <FormCheck
-            label="Enable fast resume (experimental)"
+            label={t("desktop.fastResume")}
             name="persistence.fastresume"
             checked={config.persistence.fastresume}
             onChange={handleToggleChange}
-            help="If enabled, restarting will not rehash torrents, and thus will be faster. You should not modify the downloaded files in any way if you use that."
+            help={t("desktop.fastResumeHelp")}
           />
           <RateLimitsTab
             downloadBps={config.ratelimits.download_bps}
@@ -247,48 +246,48 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
     },
     {
       id: "connection",
-      label: "Connection",
+      label: t("desktop.connectionTab"),
       content: (
         <Fieldset>
           <FormCheck
-            label="Listen on TCP"
+            label={t("desktop.listenTcp")}
             name="connections.enable_tcp_listen"
             checked={config.connections.enable_tcp_listen}
             onChange={handleToggleChange}
-            help="Listen for torrent requests on TCP. Required for peers to be able to connect to you, mainly for uploading."
+            help={t("desktop.listenTcpHelp")}
           />
           <FormCheck
-            label="Listen on uTP (over UDP)"
+            label={t("desktop.listenUtp")}
             name="connections.enable_utp"
             checked={config.connections.enable_utp}
             onChange={handleToggleChange}
-            help="Listen for torrent requests on uTP over UDP. Required for uTP support in general, both outgoing and incoming."
+            help={t("desktop.listenUtpHelp")}
           />
           <FormCheck
-            label="Advertise port over UPnP"
+            label={t("desktop.upnpForward")}
             name="connections.enable_upnp_port_forward"
             checked={config.connections.enable_upnp_port_forward}
             onChange={handleToggleChange}
-            help="Advertise your port over UPnP to your router(s). This is required for peers to be able to connect to you from the internet. Will only work if your router has a static IP."
+            help={t("desktop.upnpForwardHelp")}
           />
           <FormCheck
-            label="[ADVANCED] Disable outgoing connections over TCP"
+            label={t("desktop.disableOutgoingTcp")}
             name="connections.enable_tcp_outgoing"
             checked={!config.connections.enable_tcp_outgoing}
             onChange={handleToggleChange}
-            help="WARNING: leave this unchecked unless you know what you are doing."
+            help={t("desktop.disableOutgoingTcpHelp")}
           />
           <FormInput
             inputType="text"
-            label="Socks proxy"
+            label={t("desktop.socksProxy")}
             name="connections.socks_proxy"
             value={config.connections.socks_proxy}
             onChange={handleInputChange}
-            help="Socks5 proxy for outgoing connections. Format: socks5://[username:password@]host:port"
+            help={t("desktop.socksProxyHelp")}
           />
           <FormInput
             inputType="number"
-            label="Port"
+            label={t("desktop.port")}
             name="connections.listen_port"
             value={config.connections.listen_port}
             disabled={
@@ -296,79 +295,81 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
               !config.connections.enable_utp
             }
             onChange={handleInputChange}
-            help="The port to listen on for both TCP and UDP (if enabled)."
+            help={t("desktop.portHelp")}
           />
           <FormInput
-            label="Peer connect timeout (seconds)"
+            label={t("desktop.connectTimeout")}
             inputType="number"
             name="connections.peer_connect_timeout"
             value={config.connections.peer_connect_timeout}
             onChange={handleInputChange}
-            help="How much to wait for outgoing connections to connect. Default is low to prefer faster peers."
+            help={t("desktop.connectTimeoutHelp")}
           />
           <FormInput
-            label="Peer read/write timeout (seconds)"
+            label={t("desktop.readWriteTimeout")}
             inputType="number"
             name="connections.peer_read_write_timeout"
             value={config.connections.peer_read_write_timeout}
             onChange={handleInputChange}
-            help="Peer socket read/write timeout."
+            help={t("desktop.readWriteTimeoutHelp")}
           />
         </Fieldset>
       ),
     },
     {
       id: "http_api",
-      label: "HTTP API",
+      label: t("desktop.apiTab"),
       content: (
         <Fieldset>
           <FormCheck
-            label="Enable HTTP API"
+            label={t("desktop.enableApi")}
             name="http_api.disable"
             checked={!config.http_api.disable}
             onChange={handleToggleChange}
-            help="If enabled you can access the HTTP API at the address below"
+            help={t("desktop.enableApiHelp")}
           />
           <FormCheck
-            label="Read only"
+            label={t("desktop.readOnly")}
             name="http_api.read_only"
             checked={config.http_api.read_only}
             disabled={config.http_api.disable}
             onChange={handleToggleChange}
-            help="If enabled, only GET requests will be allowed through the API"
+            help={t("desktop.readOnlyHelp")}
           />
           <FormInput
-            label="Listen address"
+            label={t("desktop.listenAddress")}
             inputType="text"
             name="http_api.listen_addr"
             value={config.http_api.listen_addr}
             disabled={config.http_api.disable}
             onChange={handleInputChange}
-            help={`You'll access the API at http://${config.http_api.listen_addr}`}
+            help={t("desktop.listenAddressHelp", {
+              url: `http://${config.http_api.listen_addr}`,
+            })}
           />
         </Fieldset>
       ),
     },
     {
       id: "upnp",
-      label: "UPnP Server",
+      label: t("desktop.upnpTab"),
       content: (
         <Fieldset>
           <FormCheck
-            label="Enable UPnP media server"
+            label={t("desktop.enableUpnp")}
             name="upnp.enable_server"
             checked={config.upnp.enable_server}
             onChange={handleToggleChange}
-            help="If enabled, rqbit will advertise the media to supported LAN devices, e.g. TVs."
+            help={t("desktop.enableUpnpHelp")}
           />
           <FormInput
             inputType="text"
-            label="Friendly name"
+            label={t("desktop.friendlyName")}
             name="upnp.server_friendly_name"
             value={config.upnp.server_friendly_name}
             disabled={!config.upnp.enable_server}
             onChange={handleInputChange}
-            help="The name displayed on supported devices. If not set will be generated, will look smth like <rqbit at HOSTNAME>."
+            help={t("desktop.friendlyNameHelp")}
           />
         </Fieldset>
       ),
@@ -379,7 +380,7 @@ Might be useful e.g. if rqbit upload consumes all your upload bandwidth and inte
     <TabbedConfigModal
       isOpen={show}
       onClose={handleCancel}
-      title="Configure Rqbit desktop"
+      title={t("desktop.configure")}
       tabs={tabs}
       onSave={handleOkClick}
       onReset={() => setConfig(defaultConfig)}

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { AddTorrentResponse, AddTorrentOptions } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { ErrorComponent } from "../ErrorComponent";
 import { ErrorWithLabel } from "../../rqbit-web";
 import { Spinner } from "../Spinner";
@@ -99,7 +100,7 @@ export const FileSelectionModal = (props: {
           refreshTorrents();
         },
         (e) => {
-          setUploadError({ text: "Error starting torrent", details: e });
+          setUploadError({ text: t("dialog.startError"), details: e });
         },
       )
       .finally(() => setUploading(false));
@@ -107,14 +108,14 @@ export const FileSelectionModal = (props: {
 
   const getBody = () => {
     if (listTorrentLoading) {
-      return <Spinner label="Loading torrent contents" />;
+      return <Spinner label={t("dialog.loadingTorrent")} />;
     } else if (listTorrentError) {
       return <ErrorComponent error={listTorrentError}></ErrorComponent>;
     } else if (listTorrentResponse) {
       return (
         <Form>
           <FormInput
-            label="Output folder"
+            label={t("dialog.outputFolder")}
             name="output_folder"
             inputType="text"
             value={outputFolder}
@@ -144,7 +145,7 @@ export const FileSelectionModal = (props: {
     }
   };
   return (
-    <Modal isOpen={true} onClose={clear} title="Add Torrent">
+    <Modal isOpen={true} onClose={clear} title={t("dialog.addTorrent")}>
       <ModalBody>
         {getBody()}
         <ErrorComponent error={uploadError} />
@@ -152,14 +153,14 @@ export const FileSelectionModal = (props: {
       <ModalFooter>
         {uploading && <Spinner />}
         <Button onClick={clear} variant="cancel">
-          Cancel
+          {t("action.cancel")}
         </Button>
         <Button
           onClick={handleUpload}
           variant="primary"
           disabled={listTorrentLoading || uploading || selectedFiles.size == 0}
         >
-          OK
+          {t("action.ok")}
         </Button>
       </ModalFooter>
     </Modal>

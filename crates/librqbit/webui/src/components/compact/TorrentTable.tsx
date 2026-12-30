@@ -1,6 +1,7 @@
 import { useMemo, useCallback, useEffect, useState, useRef } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { TorrentListItem } from "../../api-types";
+import { t } from "../../i18n";
 import { TorrentTableRow } from "./TorrentTableRow";
 import { useUIStore } from "../../stores/uiStore";
 import { Spinner } from "../Spinner";
@@ -214,8 +215,8 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
   if (!torrents || torrents.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-64 text-tertiary">
-        <p className="text-lg">No torrents</p>
-        <p className="">Add a torrent to get started</p>
+        <p className="text-lg">{t("compact.noTorrents")}</p>
+        <p className="">{t("compact.getStarted")}</p>
       </div>
     );
   }
@@ -240,7 +241,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             <th className="w-8 px-1 py-3"></th>
             <TableHeader
               column="id"
-              label="ID"
+              label={t("sort.id")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -249,7 +250,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="name"
-              label="Name"
+              label={t("sort.name")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -257,7 +258,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="size"
-              label="Size"
+              label={t("sort.size")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -266,7 +267,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="progress"
-              label="Progress"
+              label={t("sort.progress")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -275,7 +276,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="downloadedBytes"
-              label="Recv"
+              label={t("compact.received")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -284,7 +285,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="downSpeed"
-              label="↓ Speed"
+              label={t("compact.downSpeedShort")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -293,7 +294,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="upSpeed"
-              label="↑ Speed"
+              label={t("compact.upSpeedShort")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -302,7 +303,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="uploadedBytes"
-              label="Sent"
+              label={t("compact.sent")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -311,7 +312,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="eta"
-              label="ETA"
+              label={t("sort.eta")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}
@@ -320,7 +321,7 @@ export const TorrentTable: React.FC<TorrentTableProps> = ({
             />
             <TableHeader
               column="peers"
-              label="Peers"
+              label={t("compact.peers")}
               sortColumn={sortColumn}
               sortDirection={sortDirection}
               onSort={handleSort}

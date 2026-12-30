@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CgLink } from "react-icons/cg";
+import { t } from "../../i18n";
 import { UploadButton } from "./UploadButton";
 import { Modal } from "../modal/Modal";
 import { Button } from "./Button";
@@ -34,10 +35,10 @@ export const MagnetInput = ({ className }: { className?: string }) => {
         resetData={() => setMagnet(null)}
       >
         <CgLink className="text-blue-500 group-hover:text-white dark:text-white" />
-        <div>Add Torrent from Magnet / URL</div>
+        <div>{t("action.addFromMagnet")}</div>
       </UploadButton>
 
-      <Modal isOpen={modalIsOpen} onClose={clear} title="Add torrent">
+      <Modal isOpen={modalIsOpen} onClose={clear} title={t("dialog.addMagnet")}>
         <ModalBody>
           <FormInput
             autoFocus
@@ -50,16 +51,16 @@ export const MagnetInput = ({ className }: { className?: string }) => {
               }
             }}
             placeholder="magnet:?xt=urn:btih:..."
-            help="Enter magnet or HTTP(S) URL to the .torrent"
+            help={t("dialog.magnetHelp")}
           />
         </ModalBody>
 
         <ModalFooter>
           <Button variant="cancel" onClick={clear}>
-            Cancel
+            {t("action.cancel")}
           </Button>
           <Button disabled={!inputValue} variant="primary" onClick={submit}>
-            Add
+            {t("action.add")}
           </Button>
         </ModalFooter>
       </Modal>

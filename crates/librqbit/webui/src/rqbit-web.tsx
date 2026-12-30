@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { JSX, useContext, useEffect, useState } from "react";
 import { ErrorDetails as ApiErrorDetails } from "./api-types";
 import { APIContext } from "./context";
@@ -54,7 +55,7 @@ export const RqbitWebUI = (props: {
       );
       return hasActiveTorrents ? 1000 : 5000;
     } catch (e) {
-      setOtherError({ text: "Error refreshing torrents", details: e as any });
+      setOtherError({ text: t("error.refresh"), details: e as any });
       console.error(e);
       return 5000;
     } finally {

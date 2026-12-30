@@ -1,4 +1,5 @@
 import { RqbitDesktopConfig } from "./configuration";
+import { t } from "rqbit-webui/src/i18n";
 import {
   AddTorrentResponse,
   LimitsConfig,
@@ -57,7 +58,7 @@ async function readFileAsBase64(file: File): Promise<string> {
       if (base64String) {
         resolve(base64String);
       } else {
-        reject(new Error("Failed to read file as base64."));
+        reject(new Error(t("desktop.readFileError")));
       }
     };
 

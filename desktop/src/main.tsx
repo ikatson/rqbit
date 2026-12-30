@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { CurrentDesktopState, RqbitDesktopConfig } from "./configuration";
 import { RqbitDesktop } from "./rqbit-desktop";
 import { APIContext } from "rqbit-webui/src/context";
+import { t } from "rqbit-webui/src/i18n";
 import { RqbitWebUI } from "rqbit-webui/src/rqbit-web";
 import * as HttpApi from "rqbit-webui/src/http-api";
 
@@ -41,7 +42,7 @@ Promise.all([get_version(), get_default_config(), get_current_config()])
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <StrictMode>
         <APIContext.Provider value={HttpApi.API}>
-          <RqbitWebUI title="rqbit" version="desktop fallback" />
+          <RqbitWebUI title="rqbit" version={t("desktop.fallback")} />
         </APIContext.Provider>
       </StrictMode>,
     );
