@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Weak},
@@ -6,10 +7,10 @@ use std::{
 
 use crate::Magnet;
 use anyhow::{Context, bail};
-use librqbit_core::{spawn_utils::spawn, torrent_metainfo::torrent_from_bytes};
+use librqbit_core::{Id20, spawn_utils::spawn, torrent_metainfo::torrent_from_bytes};
 use notify::Watcher;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
-use tracing::{debug, debug_span, error, trace, warn};
+use tracing::{debug, debug_span, error, info, trace, warn};
 use walkdir::WalkDir;
 
 use crate::{AddTorrent, AddTorrentOptions, AddTorrentResponse, Session};
@@ -41,19 +42,18 @@ impl ThreadCancelEvent {
     }
 }
 
-async fn watch_adder(
-    session_w: Weak<Session>,
-    mut rx: UnboundedReceiver<(AddTorrent<'static>, PathBuf)>,
-) {
-    async fn add_one(
-        session_w: &Weak<Session>,
-        add_torrent: AddTorrent<'static>,
-        path: PathBuf,
-    ) -> anyhow::Result<()> {
-        let session = match session_w.upgrade() {
-            Some(s) => s,
-            None => return Ok(()),
-        };
+struct WatchedFile {
+    path: PathBuf,
+    add_torrent: AddTorrent<'static>,
+    // Set for magnets, whose metadata has to be resolved from peers.
+    magnet_info_hash: Option<Id20>,
+}
+
+async fn watch_adder(session_w: Weak<Session>, mut rx: UnboundedReceiver<WatchedFile>) {
+    async fn add_one(session: &Arc<Session>, file: WatchedFile) -> anyhow::Result<()> {
+        let WatchedFile {
+            path, add_torrent, ..
+        } = file;
         let res = session
             .add_torrent(
                 add_torrent,
@@ -74,42 +74,79 @@ async fn watch_adder(
         Ok(())
     }
 
-    while let Some((add_torrent, path)) = rx.recv().await {
-        if let Err(e) = add_one(&session_w, add_torrent, path).await {
-            warn!("error adding torrent: {e:#}");
+    let resolving = Arc::new(parking_lot::Mutex::new(HashSet::new()));
+
+    while let Some(file) = rx.recv().await {
+        let Some(session) = session_w.upgrade() else {
+            return;
+        };
+
+        let Some(info_hash) = file.magnet_info_hash else {
+            if let Err(e) = add_one(&session, file).await {
+                warn!("error adding torrent: {e:#}");
+            }
+            continue;
+        };
+
+        // Resolving a magnet can take forever if it has no peers, so it must not block
+        // the files that come after it.
+        if !resolving.lock().insert(info_hash) {
+            debug!(path=?file.path, ?info_hash, "already resolving this magnet");
+            continue;
         }
+        info!(path=?file.path, ?info_hash, "resolving magnet");
+        let resolving = resolving.clone();
+        session.clone().spawn(
+            debug_span!("watch_add_magnet", ?info_hash),
+            "watch_add_magnet",
+            async move {
+                if let Err(e) = add_one(&session, file).await {
+                    warn!("error adding torrent: {e:#}");
+                }
+                resolving.lock().remove(&info_hash);
+                Ok(())
+            },
+        );
     }
 }
 
 fn watch_thread(
     folder: PathBuf,
-    tx: UnboundedSender<(AddTorrent<'static>, PathBuf)>,
+    tx: UnboundedSender<WatchedFile>,
     cancel_event: &ThreadCancelEvent,
 ) -> anyhow::Result<()> {
-    fn read_and_validate_magnet(path: &Path) -> anyhow::Result<AddTorrent<'static>> {
+    fn read_and_validate_magnet(path: &Path) -> anyhow::Result<WatchedFile> {
         let mut url = String::new();
         std::fs::File::open(path)
             .context("error opening")?
             .read_to_string(&mut url)
             .context("error reading")?;
         debug!("validating {url}");
-        Magnet::parse(&url)?;
-        Ok(AddTorrent::Url(url.into()))
+        let magnet = Magnet::parse(&url)?;
+        Ok(WatchedFile {
+            path: path.to_owned(),
+            add_torrent: AddTorrent::Url(url.into()),
+            magnet_info_hash: magnet.as_id20(),
+        })
     }
 
-    fn read_and_validate_torrent(path: &Path) -> anyhow::Result<AddTorrent<'static>> {
+    fn read_and_validate_torrent(path: &Path) -> anyhow::Result<WatchedFile> {
         let mut buf = Vec::new();
         std::fs::File::open(path)
             .context("error opening")?
             .read_to_end(&mut buf)
             .context("error reading")?;
         torrent_from_bytes(&buf).context("invalid .torrent file")?;
-        Ok(AddTorrent::from_bytes(buf))
+        Ok(WatchedFile {
+            path: path.to_owned(),
+            add_torrent: AddTorrent::from_bytes(buf),
+            magnet_info_hash: None,
+        })
     }
 
     fn watch_cb(
         ev: notify::Result<notify::Event>,
-        tx: &UnboundedSender<(AddTorrent<'static>, PathBuf)>,
+        tx: &UnboundedSender<WatchedFile>,
     ) -> anyhow::Result<()> {
         trace!(event=?ev, "watch event");
         let ev = ev.context("error event")?;
@@ -125,14 +162,14 @@ fn watch_thread(
             .iter()
             .filter_map(|path| match path.extension().and_then(|e| e.to_str())? {
                 "torrent" => match read_and_validate_torrent(path) {
-                    Ok(add_torrent) => Some((add_torrent, path)),
+                    Ok(file) => Some(file),
                     Err(e) => {
                         warn!(?path, "torrent file invalid: {e:#}");
                         None
                     }
                 },
                 "magnet" => match read_and_validate_magnet(path) {
-                    Ok(add_torrent) => Some((add_torrent, path)),
+                    Ok(file) => Some(file),
                     Err(e) => {
                         warn!(?path, "magnet file invalid: {e:#}");
                         None
@@ -143,8 +180,8 @@ fn watch_thread(
                     None
                 }
             })
-            .for_each(|(add_torrent, path)| {
-                if let Err(e) = tx.send((add_torrent, path.to_owned())) {
+            .for_each(|file| {
+                if let Err(e) = tx.send(file) {
                     error!("watch thread couldn't send message: {e:#}");
                 }
             });
@@ -158,14 +195,14 @@ fn watch_thread(
         .filter(|e| e.file_type().is_file())
         .filter(|e| e.path().extension().and_then(|e| e.to_str()) == Some("torrent"))
     {
-        let t = match read_and_validate_torrent(entry.path()) {
-            Ok(t) => t,
+        let file = match read_and_validate_torrent(entry.path()) {
+            Ok(file) => file,
             Err(e) => {
                 warn!(path=?entry.path(), "error validating torrent: {e:#}");
                 continue;
             }
         };
-        if tx.send((t, entry.path().to_owned())).is_err() {
+        if tx.send(file).is_err() {
             debug!(?folder, "watcher thread done");
             return Ok(());
         }
@@ -222,5 +259,99 @@ impl Session {
                 }
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{net::Ipv4Addr, time::Duration};
+
+    use tempfile::TempDir;
+    use tokio::{net::TcpListener, time::timeout};
+
+    use super::*;
+    use crate::{
+        CreateTorrentOptions, SessionOptions, create_torrent,
+        spawn_utils::BlockingSpawner,
+        tests::test_util::{create_default_random_dir_with_torrents, setup_test_logging},
+    };
+
+    const TIMEOUT: Duration = Duration::from_secs(20);
+
+    async fn start_session(output: &TempDir) -> anyhow::Result<Arc<Session>> {
+        Session::new_with_opts(
+            output.path().to_owned(),
+            SessionOptions {
+                dht: None,
+                disable_local_service_discovery: true,
+                ..Default::default()
+            },
+        )
+        .await
+    }
+
+    /// A magnet that never resolves: its only source of peers is a tracker that accepts
+    /// connections, but never replies.
+    async fn stuck_magnet() -> anyhow::Result<(TcpListener, String)> {
+        let tracker = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let url = format!(
+            "magnet:?xt=urn:btih:{}&tr=http://{}/announce",
+            "ab".repeat(20),
+            tracker.local_addr()?
+        );
+        Ok((tracker, url))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_stuck_magnet_does_not_block_next_files() -> anyhow::Result<()> {
+        setup_test_logging();
+
+        let content = create_default_random_dir_with_torrents(1, 1000, Some("rqbit_watch"));
+        let torrent = create_torrent(
+            content.path(),
+            CreateTorrentOptions::default(),
+            &BlockingSpawner::new(1),
+        )
+        .await?;
+
+        let output = TempDir::with_prefix("rqbit_watch_output")?;
+        let session = start_session(&output).await?;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(watch_adder(Arc::downgrade(&session), rx));
+
+        let (tracker, url) = stuck_magnet().await?;
+        let magnet_info_hash = Magnet::parse(&url)?.as_id20();
+        // Files are often seen twice: when created and when written to.
+        for _ in 0..2 {
+            tx.send(WatchedFile {
+                path: "stuck.magnet".into(),
+                add_torrent: AddTorrent::from_url(url.clone()),
+                magnet_info_hash,
+            })?;
+        }
+        let _conn = timeout(TIMEOUT, tracker.accept())
+            .await
+            .context("the magnet isn't being resolved")??;
+
+        tx.send(WatchedFile {
+            path: "good.torrent".into(),
+            add_torrent: AddTorrent::from_bytes(torrent.as_bytes()?),
+            magnet_info_hash: None,
+        })?;
+        timeout(TIMEOUT, async {
+            while session.get(torrent.info_hash().into()).is_none() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .context("the torrent after the stuck magnet wasn't added")?;
+
+        // The second copy of the magnet was dropped, not resolved at the same time.
+        assert!(
+            timeout(Duration::from_millis(500), tracker.accept())
+                .await
+                .is_err()
+        );
+        Ok(())
     }
 }
