@@ -152,6 +152,11 @@ fn watch_thread(
     }
 
     fn read_watched_file(path: &Path) -> Option<WatchedFile> {
+        // Many programs create a file first and write to it later. The write is a separate event.
+        if std::fs::metadata(path).is_ok_and(|m| m.len() == 0) {
+            debug!(?path, "ignoring empty file");
+            return None;
+        }
         let file = match path.extension().and_then(|e| e.to_str()) {
             Some("torrent") => read_and_validate_torrent(path).context("torrent file invalid"),
             Some("magnet") => read_and_validate_magnet(path).context("magnet file invalid"),
