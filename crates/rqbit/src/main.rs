@@ -321,8 +321,8 @@ struct ServerStartOptions {
     #[arg(long = "fastresume", env = "RQBIT_FASTRESUME")]
     fastresume: bool,
 
-    /// The folder to watch for added .torrent files. All files in this folder will be automatically added
-    /// to the session.
+    /// The folder to watch for added .torrent and .magnet files. All files in this folder will be
+    /// automatically added to the session.
     #[arg(long = "watch-folder", env = "RQBIT_WATCH_FOLDER")]
     watch_folder: Option<String>,
 }

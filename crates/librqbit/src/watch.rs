@@ -88,6 +88,13 @@ async fn watch_adder(session_w: Weak<Session>, mut rx: UnboundedReceiver<Watched
             continue;
         };
 
+        // Magnets stay in the folder, so after a restart they are usually managed already.
+        // Check it here, as add_torrent() only does after resolving the magnet.
+        if session.get(info_hash.into()).is_some() {
+            debug!(path=?file.path, ?info_hash, "already managed");
+            continue;
+        }
+
         // Resolving a magnet can take forever if it has no peers, so it must not block
         // the files that come after it.
         if !resolving.lock().insert(info_hash) {
@@ -144,6 +151,18 @@ fn watch_thread(
         })
     }
 
+    fn read_watched_file(path: &Path) -> Option<WatchedFile> {
+        let file = match path.extension().and_then(|e| e.to_str()) {
+            Some("torrent") => read_and_validate_torrent(path).context("torrent file invalid"),
+            Some("magnet") => read_and_validate_magnet(path).context("magnet file invalid"),
+            _ => {
+                trace!(?path, "ignoring path");
+                return None;
+            }
+        };
+        file.inspect_err(|e| warn!(?path, "{e:#}")).ok()
+    }
+
     fn watch_cb(
         ev: notify::Result<notify::Event>,
         tx: &UnboundedSender<WatchedFile>,
@@ -160,26 +179,7 @@ fn watch_thread(
 
         ev.paths
             .iter()
-            .filter_map(|path| match path.extension().and_then(|e| e.to_str())? {
-                "torrent" => match read_and_validate_torrent(path) {
-                    Ok(file) => Some(file),
-                    Err(e) => {
-                        warn!(?path, "torrent file invalid: {e:#}");
-                        None
-                    }
-                },
-                "magnet" => match read_and_validate_magnet(path) {
-                    Ok(file) => Some(file),
-                    Err(e) => {
-                        warn!(?path, "magnet file invalid: {e:#}");
-                        None
-                    }
-                },
-                _ => {
-                    trace!(?path, "ignoring path");
-                    None
-                }
-            })
+            .filter_map(|path| read_watched_file(path))
             .for_each(|file| {
                 if let Err(e) = tx.send(file) {
                     error!("watch thread couldn't send message: {e:#}");
@@ -193,14 +193,9 @@ fn watch_thread(
         .into_iter()
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
-        .filter(|e| e.path().extension().and_then(|e| e.to_str()) == Some("torrent"))
     {
-        let file = match read_and_validate_torrent(entry.path()) {
-            Ok(file) => file,
-            Err(e) => {
-                warn!(path=?entry.path(), "error validating torrent: {e:#}");
-                continue;
-            }
+        let Some(file) = read_watched_file(entry.path()) else {
+            continue;
         };
         if tx.send(file).is_err() {
             debug!(?folder, "watcher thread done");
@@ -352,6 +347,24 @@ mod tests {
                 .await
                 .is_err()
         );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_existing_magnets_are_added_on_start() -> anyhow::Result<()> {
+        setup_test_logging();
+
+        let output = TempDir::with_prefix("rqbit_watch_output")?;
+        let session = start_session(&output).await?;
+
+        let watched = TempDir::with_prefix("rqbit_watch")?;
+        let (tracker, url) = stuck_magnet().await?;
+        std::fs::write(watched.path().join("existing.magnet"), url)?;
+        session.watch_folder(watched.path());
+
+        timeout(TIMEOUT, tracker.accept())
+            .await
+            .context("the magnet isn't being resolved")??;
         Ok(())
     }
 }
