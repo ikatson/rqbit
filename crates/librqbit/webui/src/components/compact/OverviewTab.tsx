@@ -6,6 +6,7 @@ import {
 } from "../../api-types";
 import { formatBytes } from "../../helper/formatBytes";
 import { getCompletionETA } from "../../helper/getCompletionETA";
+import { t } from "../../i18n";
 import { PlaylistLink } from "../buttons/PlaylistButton";
 import { PiecesCanvas } from "./PiecesCanvas";
 
@@ -29,7 +30,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ torrent }) => {
   const statsResponse = torrent?.stats ?? null;
 
   if (!torrent || !statsResponse) {
-    return <div className="p-3 text-tertiary">Loading...</div>;
+    return <div className="p-3 text-tertiary">{t("list.loadingShort")}</div>;
   }
 
   const name = torrent.name ?? "";
@@ -61,18 +62,20 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ torrent }) => {
   const peers = statsResponse.live?.snapshot.peer_stats;
 
   const stateDisplay = (() => {
-    if (error) return { text: "Error", color: "text-error" };
+    if (error) return { text: t("status.error"), color: "text-error" };
     if (state === STATE_INITIALIZING)
       return {
-        text: paused ? "Initializing (paused)" : "Initializing",
+        text: paused
+          ? t("compact.initializingPaused")
+          : t("compact.initializing"),
         color: "text-warning",
       };
     if (state === STATE_PAUSED)
-      return { text: "Paused", color: "text-secondary" };
+      return { text: t("status.paused"), color: "text-secondary" };
     if (state === STATE_LIVE && finished)
-      return { text: "Seeding", color: "text-success" };
+      return { text: t("status.seeding"), color: "text-success" };
     if (state === STATE_LIVE)
-      return { text: "Downloading", color: "text-primary" };
+      return { text: t("status.downloading"), color: "text-primary" };
     return { text: state, color: "text-secondary" };
   })();
 
@@ -101,24 +104,31 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ torrent }) => {
       {/* Main stats line */}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <span>
-          <LV label="Progress" value={`${progressPct.toFixed(1)}%`} />
+          <LV label={t("sort.progress")} value={`${progressPct.toFixed(1)}%`} />
           <span className="text-tertiary">
             {" "}
             ({formatBytes(progressBytes)}/{formatBytes(totalBytes)})
           </span>
         </span>
         <span>
-          <LV label="Down" value={downSpeed} />
+          <LV label={t("compact.down")} value={downSpeed} />
         </span>
         <span>
-          <LV label="Up" value={upSpeed} />
+          <LV label={t("compact.up")} value={upSpeed} />
           <span className="text-tertiary">
             {" "}
-            ({formatBytes(totalUploadedBytes)} total)
+            (
+            {t("compact.totalUploaded", {
+              size: formatBytes(totalUploadedBytes),
+            })}
+            )
           </span>
         </span>
         <span>
-          <LV label="ETA" value={finished ? "Complete" : eta} />
+          <LV
+            label={t("sort.eta")}
+            value={finished ? t("compact.complete") : eta}
+          />
         </span>
       </div>
 
@@ -127,30 +137,45 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ torrent }) => {
         {totalPieces > 0 && (
           <span>
             <LV
-              label="Pieces"
+              label={t("compact.pieces")}
               value={`${downloadedPieces.toLocaleString()}/${totalPieces.toLocaleString()}`}
             />
             {pieceSize > 0 && (
               <span className="text-tertiary">
                 {" "}
-                ({formatBytes(pieceSize)} each)
+                ({t("compact.pieceSize", { size: formatBytes(pieceSize) })})
               </span>
             )}
           </span>
         )}
         {peers && (
           <span>
-            <LV label="Peers" value="" />
+            <LV label={t("compact.peers")} value="" />
             <span className="text-success">{peers.live}</span>
-            <span className="text-tertiary"> live, </span>
+            <span className="text-tertiary">
+              {" "}
+              {t("compact.livePeers", { count: peers.live })},{" "}
+            </span>
             <span className="text-primary">{peers.connecting}</span>
-            <span className="text-tertiary"> connecting, </span>
+            <span className="text-tertiary">
+              {" "}
+              {t("compact.connectingPeers", { count: peers.connecting })},{" "}
+            </span>
             <span className="text-warning">{peers.queued}</span>
-            <span className="text-tertiary"> queued, </span>
+            <span className="text-tertiary">
+              {" "}
+              {t("compact.queuedPeers", { count: peers.queued })},{" "}
+            </span>
             <span>{peers.seen}</span>
-            <span className="text-tertiary"> seen, </span>
+            <span className="text-tertiary">
+              {" "}
+              {t("compact.seenPeers", { count: peers.seen })},{" "}
+            </span>
             <span className="text-error">{peers.dead}</span>
-            <span className="text-tertiary"> dead</span>
+            <span className="text-tertiary">
+              {" "}
+              {t("compact.deadPeers", { count: peers.dead })}
+            </span>
           </span>
         )}
       </div>
@@ -158,14 +183,14 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ torrent }) => {
       {/* Metadata */}
       <div className="flex flex-col gap-1">
         <div className="truncate">
-          <LV label="Hash" value={infoHash} mono />
+          <LV label={t("compact.hash")} value={infoHash} mono />
         </div>
         <div className="truncate">
-          <LV label="Output" value={torrent.output_folder} mono />
+          <LV label={t("compact.output")} value={torrent.output_folder} mono />
         </div>
         <div className="truncate">
           <LV
-            label="Playlist"
+            label={t("action.playlist")}
             value={<PlaylistLink torrentId={torrent.id} />}
           />
         </div>

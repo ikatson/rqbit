@@ -1,4 +1,4 @@
-import { ErrorWithLabel } from "../../rqbit-web";
+import { t } from "../../i18n";
 import { useErrorStore } from "../../stores/errorStore";
 import { Button } from "../buttons/Button";
 import { Modal } from "./Modal";
@@ -20,7 +20,7 @@ export const AlertModal: React.FC<{}> = () => {
         </ModalBody>
         <ModalFooter>
           <Button variant="cancel" onClick={removeAlert}>
-            Close
+            {t("action.close")}
           </Button>
         </ModalFooter>
       </Modal>

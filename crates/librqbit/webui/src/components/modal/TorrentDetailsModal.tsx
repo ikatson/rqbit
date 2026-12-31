@@ -1,3 +1,4 @@
+import { t } from "../../i18n";
 import { useTorrentStore } from "../../stores/torrentStore";
 import { Modal } from "./Modal";
 import { ActionBar } from "../compact/ActionBar";
@@ -18,7 +19,7 @@ export const TorrentDetailsModal: React.FC<TorrentDetailsModalProps> = ({
     state.torrents?.find((t) => t.id === torrentId),
   );
 
-  const title = torrent?.name ?? `Torrent #${torrentId}`;
+  const title = torrent?.name ?? t("dialog.torrentNumber", { id: torrentId });
 
   return (
     <Modal

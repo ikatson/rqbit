@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useState, useCallback, useMemo } from "react";
 import { Virtuoso } from "react-virtuoso";
 import { GoSearch, GoX } from "react-icons/go";
@@ -110,7 +111,7 @@ export const CardLayout = (props: {
             data-search-input
             value={localSearch}
             onChange={handleSearchChange}
-            placeholder="Search..."
+            placeholder={t("list.search")}
             className="w-full pl-8 sm:pl-9 pr-8 sm:pr-9 py-1.5 sm:py-2 text-sm bg-surface border border-divider rounded-lg focus:outline-none focus:border-primary placeholder:text-tertiary"
           />
           {localSearch && (
@@ -158,13 +159,10 @@ export const CardLayout = (props: {
       </div>
       {filteredTorrents === null ? (
         props.loading ? (
-          <Spinner
-            className="justify-center m-5"
-            label="Loading torrent list"
-          />
+          <Spinner className="justify-center m-5" label={t("list.loading")} />
         ) : null
       ) : filteredTorrents.length === 0 ? (
-        <p className="text-center">No existing torrents found.</p>
+        <p className="text-center">{t("list.empty")}</p>
       ) : (
         <div className="flex-1 min-h-0">
           <Virtuoso

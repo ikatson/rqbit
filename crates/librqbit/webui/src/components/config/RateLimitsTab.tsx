@@ -2,6 +2,7 @@ import React from "react";
 import { Fieldset } from "../forms/Fieldset";
 import { FormInput } from "../forms/FormInput";
 import { formatBytes } from "../../helper/formatBytes";
+import { t } from "../../i18n";
 
 export interface RateLimitsTabProps {
   downloadBps: number | null | undefined;
@@ -9,17 +10,6 @@ export interface RateLimitsTabProps {
   onDownloadBpsChange: (value: number | null) => void;
   onUploadBpsChange: (value: number | null) => void;
 }
-
-const formatLimitHelp = (
-  bps: number | null | undefined,
-  label: string,
-): string => {
-  const value = bps ?? 0;
-  if (value > 0) {
-    return `Limit total ${label} speed to this number of bytes per second (current ${formatBytes(value)} per second)`;
-  }
-  return `Limit total ${label} speed to this number of bytes per second (currently disabled)`;
-};
 
 export const RateLimitsTab: React.FC<RateLimitsTabProps> = ({
   downloadBps,
@@ -30,7 +20,7 @@ export const RateLimitsTab: React.FC<RateLimitsTabProps> = ({
   return (
     <Fieldset>
       <FormInput
-        label="Download rate limit"
+        label={t("config.downloadLimit")}
         name="download_bps"
         inputType="number"
         value={downloadBps?.toString() ?? ""}
@@ -38,10 +28,16 @@ export const RateLimitsTab: React.FC<RateLimitsTabProps> = ({
           const val = e.target.valueAsNumber;
           onDownloadBpsChange(isNaN(val) || val <= 0 ? null : val);
         }}
-        help={formatLimitHelp(downloadBps, "download")}
+        help={
+          downloadBps && downloadBps > 0
+            ? t("config.downloadLimitActive", {
+                rate: formatBytes(downloadBps),
+              })
+            : t("config.downloadLimitDisabled")
+        }
       />
       <FormInput
-        label="Upload rate limit"
+        label={t("config.uploadLimit")}
         name="upload_bps"
         inputType="number"
         value={uploadBps?.toString() ?? ""}
@@ -49,7 +45,11 @@ export const RateLimitsTab: React.FC<RateLimitsTabProps> = ({
           const val = e.target.valueAsNumber;
           onUploadBpsChange(isNaN(val) || val <= 0 ? null : val);
         }}
-        help={formatLimitHelp(uploadBps, "upload")}
+        help={
+          uploadBps && uploadBps > 0
+            ? t("config.uploadLimitActive", { rate: formatBytes(uploadBps) })
+            : t("config.uploadLimitDisabled")
+        }
       />
     </Fieldset>
   );

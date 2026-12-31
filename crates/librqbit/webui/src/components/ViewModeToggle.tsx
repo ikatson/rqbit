@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { BsGrid, BsListUl } from "react-icons/bs";
 import { useUIStore } from "../stores/uiStore";
 import { useIsLargeScreen } from "../hooks/useIsLargeScreen";
@@ -13,7 +14,7 @@ export const ViewModeToggle: React.FC = () => {
   }
 
   const tooltipText =
-    viewMode === "compact" ? "Switch to card view" : "Switch to table view";
+    viewMode === "compact" ? t("settings.cardView") : t("settings.tableView");
 
   return (
     <IconButton onClick={toggleViewMode} title={tooltipText}>

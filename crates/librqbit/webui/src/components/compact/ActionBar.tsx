@@ -3,6 +3,7 @@ import { FaPause, FaPlay, FaTrash } from "react-icons/fa";
 import { GoSearch, GoX } from "react-icons/go";
 import debounce from "lodash.debounce";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { useUIStore } from "../../stores/uiStore";
 import { useTorrentStore } from "../../stores/torrentStore";
 import { useErrorStore } from "../../stores/errorStore";
@@ -90,7 +91,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
   const runBulkAction = async (
     action: (id: number) => Promise<void>,
     skipState: string,
-    errorLabel: string,
+    errorMessage: (id: number) => string,
   ) => {
     setDisabled(true);
     try {
@@ -102,7 +103,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
           refreshTorrents();
         } catch (e) {
           setCloseableError({
-            text: `Error ${errorLabel} torrent id=${id}`,
+            text: errorMessage(id),
             details: e as ErrorDetails,
           });
         }
@@ -113,9 +114,17 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
   };
 
   const pauseSelected = () =>
-    runBulkAction((id) => API.pause(id), STATE_PAUSED, "pausing");
+    runBulkAction(
+      (id) => API.pause(id),
+      STATE_PAUSED,
+      (id) => t("action.pauseError", { id }),
+    );
   const resumeSelected = () =>
-    runBulkAction((id) => API.start(id), STATE_LIVE, "starting");
+    runBulkAction(
+      (id) => API.start(id),
+      STATE_LIVE,
+      (id) => t("action.startError", { id }),
+    );
 
   return (
     <div className="flex items-center gap-1.5 px-3 py-1.5 bg-surface-raised border-b border-divider">
@@ -125,7 +134,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
         variant="secondary"
       >
         <FaPlay className="w-2.5 h-2.5" />
-        Resume
+        {t("compact.resume")}
       </Button>
       <Button
         onClick={pauseSelected}
@@ -133,7 +142,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
         variant="secondary"
       >
         <FaPause className="w-2.5 h-2.5" />
-        Pause
+        {t("compact.pause")}
       </Button>
       <Button
         onClick={openDeleteModal}
@@ -141,14 +150,14 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
         variant="danger"
       >
         <FaTrash className="w-2.5 h-2.5" />
-        Delete
+        {t("compact.delete")}
       </Button>
 
       {!hideFilters && (
         <>
           {hasSelection && (
             <span className="ml-1.5 text-secondary">
-              {selectedCount} selected
+              {t("compact.selected", { count: selectedCount })}
             </span>
           )}
 
@@ -178,7 +187,7 @@ export const ActionBar: React.FC<ActionBarProps> = ({ hideFilters }) => {
               data-search-input
               value={localSearch}
               onChange={handleSearchChange}
-              placeholder="Search..."
+              placeholder={t("list.search")}
               className="pl-7 pr-7 py-1 w-48 text-sm bg-surface border border-divider rounded focus:outline-none focus:border-primary placeholder:text-tertiary"
             />
             {localSearch && (

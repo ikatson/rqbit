@@ -1,4 +1,5 @@
 import React, { useState, type ReactNode } from "react";
+import { t } from "../../i18n";
 import { Modal } from "./Modal";
 import { ModalBody } from "./ModalBody";
 import { ModalFooter } from "./ModalFooter";
@@ -35,7 +36,7 @@ export const TabbedConfigModal: React.FC<TabbedConfigModalProps> = ({
   initialTab,
   onSave,
   onReset,
-  saveButtonText = "OK",
+  saveButtonText = t("action.ok"),
   showResetButton = false,
   isSaving = false,
   error,
@@ -73,12 +74,12 @@ export const TabbedConfigModal: React.FC<TabbedConfigModalProps> = ({
       <ModalFooter>
         {onClose && (
           <Button variant="cancel" onClick={onClose}>
-            Cancel
+            {t("action.cancel")}
           </Button>
         )}
         {showResetButton && onReset && (
           <Button variant="secondary" onClick={onReset}>
-            Reset to defaults
+            {t("action.resetDefaults")}
           </Button>
         )}
         <Button variant="primary" onClick={onSave} disabled={isSaving}>

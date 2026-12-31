@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
 import { TorrentDetails, TorrentStats, ErrorDetails } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { FileListInput } from "../FileListInput";
 import { useErrorStore } from "../../stores/errorStore";
 
@@ -44,7 +45,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
         },
         (e) => {
           setCloseableError({
-            text: "Error configuring torrent",
+            text: t("compact.configureError"),
             details: e as ErrorDetails,
           });
         },
@@ -53,7 +54,7 @@ export const FilesTab: React.FC<FilesTabProps> = ({
   };
 
   if (!detailsResponse) {
-    return <div className="p-4 text-tertiary">Loading...</div>;
+    return <div className="p-4 text-tertiary">{t("list.loadingShort")}</div>;
   }
 
   return (

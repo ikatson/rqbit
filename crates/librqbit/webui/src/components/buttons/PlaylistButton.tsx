@@ -1,6 +1,8 @@
 import { useContext } from "react";
 import { FaClipboardList } from "react-icons/fa";
+import { Trans } from "react-i18next";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { useErrorStore } from "../../stores/errorStore";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
@@ -23,18 +25,17 @@ function usePlaylistClipboard(torrentId: number) {
       await navigator.clipboard.writeText(playlistUrl);
     } catch {
       setAlert({
-        text: "Copy playlist URL",
+        text: t("action.copyPlaylistUrl"),
         details: {
           text: (
-            <>
-              <p>
-                Copy{" "}
-                <a href={playlistUrl} className="text-blue-500">
-                  playlist URL
-                </a>{" "}
-                to clipboard and paste into e.g. VLC to play.
-              </p>
-            </>
+            <p>
+              <Trans
+                i18nKey="dialog.copyPlaylistHelp"
+                components={{
+                  playlist: <a href={playlistUrl} className="text-blue-500" />,
+                }}
+              />
+            </p>
           ),
         },
       });
@@ -42,9 +43,9 @@ function usePlaylistClipboard(torrentId: number) {
     }
 
     setAlert({
-      text: "Copied",
+      text: t("dialog.copied"),
       details: {
-        text: "Playlist URL copied to clipboard. Paste into e.g. VLC to play.",
+        text: t("dialog.playlistCopied"),
       },
     });
   };
@@ -64,7 +65,7 @@ export const PlaylistIconButton: React.FC<PlaylistButtonProps> = ({
       href={playlistUrl ?? "#"}
       onClick={copyPlaylistUrlToClipboard}
       disabled={disabled || !playlistUrl}
-      title="Copy playlist URL"
+      title={t("action.copyPlaylistUrl")}
     >
       <FaClipboardList className="hover:text-green-500" />
     </IconButton>
@@ -87,7 +88,7 @@ export const PlaylistTextButton: React.FC<PlaylistButtonProps> = ({
       className="shrink-0"
     >
       <FaClipboardList className="w-3 h-3" />
-      Playlist
+      {t("action.playlist")}
     </Button>
   );
 };
@@ -99,7 +100,9 @@ export const PlaylistLink: React.FC<Pick<PlaylistButtonProps, "torrentId">> = ({
     usePlaylistClipboard(torrentId);
 
   if (!playlistUrl) {
-    return <span className="text-tertiary">Unavailable</span>;
+    return (
+      <span className="text-tertiary">{t("action.playlistUnavailable")}</span>
+    );
   }
 
   return (
@@ -111,7 +114,7 @@ export const PlaylistLink: React.FC<Pick<PlaylistButtonProps, "torrentId">> = ({
       }}
       className="text-blue-500 hover:underline cursor-pointer"
     >
-      Copy playlist URL
+      {t("action.copyPlaylistUrl")}
     </a>
   );
 };

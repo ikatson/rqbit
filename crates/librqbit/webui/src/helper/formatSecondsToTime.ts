@@ -1,3 +1,12 @@
+import { t } from "../i18n";
+
+const units = {
+  days: t("time.days"),
+  hours: t("time.hours"),
+  minutes: t("time.minutes"),
+  seconds: t("time.seconds"),
+};
+
 export function formatSecondsToTime(seconds: number): string {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
@@ -8,12 +17,12 @@ export function formatSecondsToTime(seconds: number): string {
     value > 0 ? `${value}${unit}` : "";
 
   if (days > 0) {
-    return `${formatUnit(days, "d")} ${formatUnit(hours, "h")} ${formatUnit(minutes, "m")}`.trim();
+    return `${formatUnit(days, units.days)} ${formatUnit(hours, units.hours)} ${formatUnit(minutes, units.minutes)}`.trim();
   } else if (hours > 0) {
-    return `${formatUnit(hours, "h")} ${formatUnit(minutes, "m")}`.trim();
+    return `${formatUnit(hours, units.hours)} ${formatUnit(minutes, units.minutes)}`.trim();
   } else if (minutes > 0) {
-    return `${formatUnit(minutes, "m")} ${formatUnit(remainingSeconds, "s")}`.trim();
+    return `${formatUnit(minutes, units.minutes)} ${formatUnit(remainingSeconds, units.seconds)}`.trim();
   } else {
-    return `${formatUnit(remainingSeconds, "s")}`.trim();
+    return `${formatUnit(remainingSeconds, units.seconds)}`.trim();
   }
 }

@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { TorrentListItem } from "../../api-types";
+import { t } from "../../i18n";
 import { ActionBar } from "./ActionBar";
 import { TorrentTable } from "./TorrentTable";
 import { DetailPane } from "./DetailPane";
@@ -70,7 +71,7 @@ export const CompactLayout: React.FC<CompactLayoutProps> = ({
           <div
             onMouseDown={handleMouseDown}
             className={`h-1.5 cursor-ns-resize shrink-0 bg-divider hover:bg-primary transition-colors ${isDragging ? "bg-primary" : ""}`}
-            title="Drag to resize"
+            title={t("compact.resize")}
           >
             <div className="h-full w-12 mx-auto flex items-center justify-center">
               <div className="w-8 h-0.5 bg-secondary rounded-full" />

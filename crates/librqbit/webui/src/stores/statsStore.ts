@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { SessionStats } from "../api-types";
+import { t } from "../i18n";
 
 export interface StatsStore {
   stats: SessionStats;
@@ -23,8 +24,8 @@ export const useStatsStore = create<StatsStore>((set) => ({
       queued: 0,
       seen: 0,
     },
-    download_speed: { human_readable: "N/A", mbps: 0 },
-    upload_speed: { human_readable: "N/A", mbps: 0 },
+    download_speed: { human_readable: t("status.unavailable"), mbps: 0 },
+    upload_speed: { human_readable: t("status.unavailable"), mbps: 0 },
     uptime_seconds: 0,
     connections: {
       tcp: {

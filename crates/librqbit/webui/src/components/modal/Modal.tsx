@@ -2,6 +2,7 @@
 import React, { type ReactNode } from "react";
 import RestartModal from "@restart/ui/Modal";
 import { BsX } from "react-icons/bs";
+import { t } from "../../i18n";
 
 interface ModalProps {
   isOpen: boolean;
@@ -22,7 +23,7 @@ const ModalHeader: React.FC<{
         <button
           className="flex-shrink-0 p-1 -m-1 text-secondary hover:text-text transition-colors cursor-pointer"
           onClick={onClose}
-          aria-label="Close modal"
+          aria-label={t("dialog.closeModal")}
         >
           <BsX className="w-6 h-6" />
         </button>

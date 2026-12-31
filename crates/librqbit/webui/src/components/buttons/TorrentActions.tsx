@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { TorrentListItem, TorrentStats } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { IconButton } from "./IconButton";
 import { DeleteTorrentModal } from "../modal/DeleteTorrentModal";
 import { FaCog, FaPause, FaPlay, FaTrash } from "react-icons/fa";
@@ -38,7 +39,7 @@ export const TorrentActions: React.FC<{
         },
         (e) => {
           setCloseableError({
-            text: `Error starting torrent id=${id}`,
+            text: t("action.startError", { id }),
             details: e,
           });
         },
@@ -55,7 +56,7 @@ export const TorrentActions: React.FC<{
         },
         (e) => {
           setCloseableError({
-            text: `Error pausing torrent id=${id}`,
+            text: t("action.pauseError", { id }),
             details: e,
           });
         },

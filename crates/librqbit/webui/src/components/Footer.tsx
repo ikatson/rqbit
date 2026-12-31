@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { formatBytes } from "../helper/formatBytes";
 import { formatSecondsToTime } from "../helper/formatSecondsToTime";
 import { useStatsStore } from "../stores/statsStore";
@@ -18,7 +19,11 @@ export const Footer: React.FC<{}> = () => {
         ↑ {stats.upload_speed.human_readable} (
         {formatBytes(stats.counters.uploaded_bytes)})
       </FooterPiece>
-      <FooterPiece>up {formatSecondsToTime(stats.uptime_seconds)}</FooterPiece>
+      <FooterPiece>
+        {t("time.uptime", {
+          duration: formatSecondsToTime(stats.uptime_seconds),
+        })}
+      </FooterPiece>
     </div>
   );
 };

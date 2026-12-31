@@ -8,6 +8,7 @@ import {
 } from "react";
 import { PeerStats, PeerStatsSnapshot, TorrentListItem } from "../../api-types";
 import { APIContext } from "../../context";
+import { t } from "../../i18n";
 import { formatBytes } from "../../helper/formatBytes";
 import { SortIcon } from "../SortIcon";
 import { customSetInterval } from "../../helper/customSetInterval";
@@ -43,7 +44,7 @@ type PeerSortDirection = "asc" | "desc";
 
 const formatSpeed = (bytesPerSecond: number): string => {
   if (bytesPerSecond === 0) return "-";
-  return formatBytes(bytesPerSecond) + "/s";
+  return t("compact.perSecond", { size: formatBytes(bytesPerSecond) });
 };
 
 export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
@@ -203,15 +204,11 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
   }, [peersWithSpeed, sortColumn, sortDirection]);
 
   if (!statsResponse) {
-    return <div className="p-4 text-tertiary">Loading...</div>;
+    return <div className="p-4 text-tertiary">{t("list.loadingShort")}</div>;
   }
 
   if (!statsResponse.live) {
-    return (
-      <div className="p-4 text-tertiary">
-        No live peer information available (torrent is not live)
-      </div>
-    );
+    return <div className="p-4 text-tertiary">{t("compact.noPeerInfo")}</div>;
   }
 
   const headerClass =
@@ -224,7 +221,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
           <thead>
             <tr className="border-b border-divider">
               <th className={headerClass} onClick={() => handleSort("addr")}>
-                IP Address
+                {t("compact.ipAddress")}
                 <SortIcon
                   column="addr"
                   sortColumn={sortColumn}
@@ -235,7 +232,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 className={headerClass}
                 onClick={() => handleSort("connKind")}
               >
-                Type
+                {t("compact.connectionType")}
                 <SortIcon
                   column="connKind"
                   sortColumn={sortColumn}
@@ -243,7 +240,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 />
               </th>
               <th className={headerClass} onClick={() => handleSort("client")}>
-                Client
+                {t("compact.client")}
                 <SortIcon
                   column="client"
                   sortColumn={sortColumn}
@@ -254,7 +251,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 className={headerClass}
                 onClick={() => handleSort("downloadSpeed")}
               >
-                Down Speed
+                {t("sort.downSpeed")}
                 <SortIcon
                   column="downloadSpeed"
                   sortColumn={sortColumn}
@@ -265,7 +262,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 className={headerClass}
                 onClick={() => handleSort("uploadSpeed")}
               >
-                Up Speed
+                {t("sort.upSpeed")}
                 <SortIcon
                   column="uploadSpeed"
                   sortColumn={sortColumn}
@@ -276,7 +273,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 className={headerClass}
                 onClick={() => handleSort("downloaded")}
               >
-                Downloaded
+                {t("compact.downloaded")}
                 <SortIcon
                   column="downloaded"
                   sortColumn={sortColumn}
@@ -287,7 +284,7 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                 className={headerClass}
                 onClick={() => handleSort("uploaded")}
               >
-                Uploaded
+                {t("compact.uploaded")}
                 <SortIcon
                   column="uploaded"
                   sortColumn={sortColumn}
@@ -304,8 +301,8 @@ export const PeersTab: React.FC<PeersTabProps> = ({ torrent }) => {
                   className="px-2 py-3 text-center text-sm text-tertiary"
                 >
                   {peerSnapshot === null
-                    ? "Loading peer list..."
-                    : "No connected peers"}
+                    ? t("compact.loadingPeers")
+                    : t("compact.noPeers")}
                 </td>
               </tr>
             ) : (

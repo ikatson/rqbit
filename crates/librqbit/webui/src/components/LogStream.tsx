@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ErrorWithLabel } from "../rqbit-web";
 import { ErrorComponent } from "./ErrorComponent";
@@ -58,7 +59,7 @@ const streamLogs = (
     if (!response.ok) {
       let text = await response.text();
       setError({
-        text: "error fetching logs",
+        text: t("logs.fetchError"),
         details: {
           statusText: response.statusText,
           text,
@@ -69,7 +70,7 @@ const streamLogs = (
 
     if (!response.body) {
       setError({
-        text: "error fetching logs: ReadableStream not supported.",
+        text: t("logs.unsupported"),
       });
       return;
     }
@@ -84,14 +85,14 @@ const streamLogs = (
 
       if (done) {
         setError({
-          text: "log stream terminated",
+          text: t("logs.terminated"),
         });
         throw null;
       }
 
       buffer = mergeBuffers(buffer, value);
 
-      for (let newLineIdx: number; (newLineIdx = buffer.indexOf(10)) !== -1; ) {
+      for (let newLineIdx: number; (newLineIdx = buffer.indexOf(10)) !== -1;) {
         let lineBytes = buffer.slice(0, newLineIdx);
         let line = new TextDecoder().decode(lineBytes);
         addLine(line);
@@ -113,7 +114,7 @@ const streamLogs = (
             return;
           }
           setError({
-            text: "error streaming logs",
+            text: t("logs.streamError"),
             details: {
               text: e.toString(),
             },
@@ -194,14 +195,12 @@ export const LogStream: React.FC<LogStreamProps> = ({ url, maxLines }) => {
   return (
     <div>
       <ErrorComponent error={error} />
-      <div className="mb-3">
-        Showing last {maxL} logs since this window was opened
-      </div>
+      <div className="mb-3">{t("logs.showing", { count: maxL })}</div>
       <Form>
         <FormInput
           value={filter}
           name="filter"
-          placeholder="Enter filter (regex)"
+          placeholder={t("logs.filter")}
           onChange={(e) => handleFilterChange(e.target.value)}
         />
       </Form>

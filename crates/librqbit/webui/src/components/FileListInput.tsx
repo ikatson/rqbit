@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useContext, useMemo, useState } from "react";
 import { TorrentDetails, TorrentStats } from "../api-types";
 import { FormCheckbox } from "./forms/FormCheckbox";
@@ -174,11 +175,13 @@ const FileTreeComponent: React.FC<{
         </IconButton>
         <FormCheckbox
           checked={children.every((c) => selectedFiles.has(c))}
-          label={`${
-            tree.name ? tree.name + ", " : ""
-          } ${getTotalSelectedFiles()} files, ${formatBytes(
-            getTotalSelectedBytes(),
-          )}`}
+          label={
+            (tree.name ? tree.name + ", " : "") +
+            t("files.selected", {
+              count: getTotalSelectedFiles(),
+              size: formatBytes(getTotalSelectedBytes()),
+            })
+          }
           name={tree.id}
           onChange={handleToggleTree}
         ></FormCheckbox>

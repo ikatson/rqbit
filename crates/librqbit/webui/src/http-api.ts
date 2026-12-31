@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import {
   AddTorrentResponse,
   ErrorDetails,
@@ -79,7 +80,7 @@ const makeRequest = async (
   try {
     response = await fetch(url, options);
   } catch (e) {
-    error.text = "network error";
+    error.text = t("error.network");
     return Promise.reject(error);
   }
 

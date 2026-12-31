@@ -2,6 +2,7 @@ import { TorrentListItem, STATE_INITIALIZING } from "../../api-types";
 import { StatusIcon } from "../StatusIcon";
 import { formatBytes } from "../../helper/formatBytes";
 import { getCompletionETA } from "../../helper/getCompletionETA";
+import { t } from "../../i18n";
 import { memo } from "react";
 
 interface TorrentTableRowProps {
@@ -39,7 +40,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
   const peersDisplay = peerStats ? `${peerStats.live}/${peerStats.seen}` : "-";
 
   const eta = stats ? getCompletionETA(stats) : "-";
-  const displayEta = finished ? "Done" : eta;
+  const displayEta = finished ? t("compact.done") : eta;
 
   const name = torrent.name ?? "";
 
@@ -93,7 +94,7 @@ const TorrentTableRowUnmemoized: React.FC<TorrentTableRowProps> = ({
           </td>
           <td className={cellBase}>
             <div className="truncate" title={name}>
-              {name || "Loading..."}
+              {name || t("list.loadingShort")}
             </div>
             {error && (
               <div className="truncate text-sm text-error" title={error}>

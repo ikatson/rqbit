@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { GoClock, GoFile, GoPeople } from "react-icons/go";
 import { TorrentListItem, STATE_INITIALIZING } from "../api-types";
 import { TorrentActions } from "./buttons/TorrentActions";
@@ -59,7 +60,7 @@ export const TorrentCardContent: React.FC<{
           </div>
           {error ? (
             <p className="text-error">
-              <strong>Error:</strong> {error}
+              <strong>{t("status.errorLabel")}</strong> {error}
             </p>
           ) : (
             <>
