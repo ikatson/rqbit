@@ -12,6 +12,7 @@ Coordinates piece download state by wrapping `ChunkTracker` and `inflight_pieces
 pub struct PieceTracker {
     chunks: ChunkTracker,
     inflight: HashMap<ValidPieceIndex, InflightPiece>,
+    hashing: HashSet<ValidPieceIndex>,  // All chunks received, hash check not finished
 }
 
 pub struct InflightPiece {
@@ -22,7 +23,7 @@ pub struct InflightPiece {
 
 Key methods that maintain invariants:
 - `acquire_piece()` - Reserve from queue or steal from slow peer
-- `take_inflight()` - Remove from inflight (before hash check)
+- `take_inflight()` - Move from inflight to hashing (before hash check)
 - `mark_piece_hash_ok()` - Mark as completed after hash verification
 - `mark_piece_hash_failed()` - Requeue after hash failure
 - `release_pieces_owned_by()` - Release all pieces owned by a dead peer
@@ -62,6 +63,7 @@ A piece is in exactly ONE of these states:
 ```
 have[piece] = true                    → COMPLETED (verified)
 inflight.contains(piece)              → IN_FLIGHT (being downloaded)
+hashing.contains(piece)               → HASHING (downloaded, being verified)
 queue_pieces[piece] = true            → QUEUED (needed, waiting)
 none of the above                     → NOT_NEEDED (deprioritized)
 ```
@@ -79,7 +81,7 @@ If `inflight_requests` contains chunks for piece P, then:
 ### Normal Download Flow
 
 ```
-QUEUED → IN_FLIGHT → COMPLETED
+QUEUED → IN_FLIGHT → HASHING → COMPLETED
 ```
 
 1. `PieceTracker::acquire_piece()`:
@@ -98,7 +100,7 @@ QUEUED → IN_FLIGHT → COMPLETED
    - If all chunks done → verify hash
 
 4. Piece completion:
-   - `PieceTracker::take_inflight(piece)` → removes from `inflight`
+   - `PieceTracker::take_inflight(piece)` → moves from `inflight` to `hashing`
    - Hash check passes: `PieceTracker::mark_piece_hash_ok(piece)` → sets `have[p] = true`
    - Hash check fails: `PieceTracker::mark_piece_hash_failed(piece)` → sets `queue_pieces[p] = true`
 
@@ -145,22 +147,23 @@ This maintains the invariant: pieces transition cleanly from IN_FLIGHT → QUEUE
 ### Checksum Failure Flow
 
 ```
-IN_FLIGHT → QUEUED
+IN_FLIGHT → HASHING → QUEUED
 ```
 
 1. All chunks received, hash verification fails
-2. `PieceTracker::take_inflight(piece)` → removes from `inflight`
+2. `PieceTracker::take_inflight(piece)` → moves from `inflight` to `hashing`
 3. `PieceTracker::mark_piece_hash_failed(piece)` → calls `mark_piece_broken_if_not_have(piece)` → sets `queue_pieces[p] = true`
 
 ### Pause Flow
 
 ```
 IN_FLIGHT → QUEUED (for all in-flight pieces)
+HASHING → QUEUED (for all pieces being hashed)
 ```
 
 1. `pause()`:
    - Calls `PieceTracker::into_chunks()` which:
-     - For each piece in `inflight`, calls `mark_piece_broken_if_not_have(piece)`
+     - For each piece in `inflight` and `hashing`, calls `mark_piece_broken_if_not_have(piece)`
      - Returns the inner `ChunkTracker`
    - Stores the `ChunkTracker` for resume
 
@@ -170,7 +173,7 @@ IN_FLIGHT → QUEUED (for all in-flight pieces)
 
 Piece state is coordinated by `PieceTracker`:
 - `ChunkTracker`: `have`, `queue_pieces`, `chunk_status` (wrapped)
-- `PieceTracker`: `inflight` (owned)
+- `PieceTracker`: `inflight`, `hashing` (owned)
 - `LivePeerState`: `inflight_requests` (per-peer, separate)
 
 `PieceTracker` methods ensure atomic state transitions that maintain invariants. Direct access to `ChunkTracker` is read-only via `chunks()`.

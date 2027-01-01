@@ -7,6 +7,7 @@
 //! - HAVE (completed)
 //! - QUEUED (available to download)
 //! - IN_FLIGHT (currently being downloaded)
+//! - HASHING (all chunks received, hash check not finished)
 //! - NOT_NEEDED (not selected for download)
 
 use std::{
@@ -79,6 +80,8 @@ where
 pub struct PieceTracker {
     chunks: ChunkTracker,
     inflight: HashMap<ValidPieceIndex, InflightPiece>,
+    /// Pieces taken out of `inflight` whose hash check hasn't finished yet.
+    hashing: HashSet<ValidPieceIndex>,
 }
 
 impl PieceTracker {
@@ -89,6 +92,7 @@ impl PieceTracker {
         Self {
             chunks,
             inflight: HashMap::new(),
+            hashing: HashSet::new(),
         }
     }
 
@@ -97,13 +101,14 @@ impl PieceTracker {
         &self.chunks
     }
 
-    /// Consume the PieceTracker, requeuing any in-flight pieces.
+    /// Consume the PieceTracker, requeuing any in-flight pieces and the ones being hashed.
     ///
     /// This is used when pausing a torrent - any pieces that were being downloaded
     /// need to be put back in the queue so they can be re-downloaded on resume.
+    /// The result of a hash check that finishes after this has nowhere to go, so those
+    /// pieces are re-downloaded too.
     pub fn into_chunks(mut self) -> ChunkTracker {
-        // Requeue all in-flight pieces so they'll be re-downloaded on resume
-        for piece in self.inflight.into_keys() {
+        for piece in self.inflight.into_keys().chain(self.hashing) {
             self.chunks.mark_piece_broken_if_not_have(piece);
         }
         self.chunks
@@ -219,23 +224,26 @@ impl PieceTracker {
 
     // === PIECE COMPLETION ===
 
-    /// Remove piece from inflight tracking (e.g., after all chunks received).
+    /// Move piece from inflight to hashing (after all chunks received).
     ///
     /// Returns download duration if piece was in-flight.
     /// Note: Does NOT mark the piece as downloaded - caller should do hash check
     /// and then call `mark_piece_hash_ok` or `mark_piece_hash_failed`.
     pub fn take_inflight(&mut self, piece: ValidPieceIndex) -> Option<Duration> {
         let inflight = self.inflight.remove(&piece)?;
+        self.hashing.insert(piece);
         Some(inflight.started.elapsed())
     }
 
     /// Mark piece as downloaded after successful hash verification.
     pub fn mark_piece_hash_ok(&mut self, piece: ValidPieceIndex) {
+        self.hashing.remove(&piece);
         self.chunks.mark_piece_downloaded(piece);
     }
 
     /// Mark piece as failed after hash verification failure - requeues the piece.
     pub fn mark_piece_hash_failed(&mut self, piece: ValidPieceIndex) {
+        self.hashing.remove(&piece);
         self.chunks.mark_piece_broken_if_not_have(piece);
     }
 
@@ -645,6 +653,50 @@ mod tests {
             AcquireResult::Reserved(p) => assert_eq!(p.get(), 0),
             _ => panic!("Expected to reserve piece 0 after into_chunks"),
         }
+    }
+
+    #[test]
+    fn test_into_chunks_requeues_piece_being_hashed() {
+        let mut tracker = PieceTracker::new(make_test_chunk_tracker(1));
+        let file_infos = make_test_file_infos(1);
+        let file_priorities = make_default_file_priorities(&file_infos);
+        let acquire = |tracker: &mut PieceTracker| {
+            tracker.acquire_piece(AcquireRequest {
+                peer: peer(1),
+                peer_avg_time: None,
+                priority_pieces: std::iter::empty(),
+                file_priorities: &file_priorities,
+                file_infos: &file_infos,
+                peer_has_piece: |_| true,
+                can_steal: |_| true,
+            })
+        };
+        let data = [0u8; 16384];
+
+        // The only chunk of the piece arrives, and the peer task goes off to hash it
+        let piece = match acquire(&mut tracker) {
+            AcquireResult::Reserved(p) => p,
+            r => panic!("Expected Reserved, got {r:?}"),
+        };
+        let msg = Piece::from_data(piece.get(), 0, &data);
+        assert!(matches!(
+            tracker.mark_chunk_downloaded(&msg),
+            Some(ChunkMarkingResult::Completed)
+        ));
+        tracker.take_inflight(piece);
+
+        // Paused before the hash check is over, then resumed
+        let mut tracker = PieceTracker::new(tracker.into_chunks());
+
+        // The piece has to be downloaded again, chunks included
+        match acquire(&mut tracker) {
+            AcquireResult::Reserved(p) => assert_eq!(p, piece),
+            r => panic!("Expected Reserved, got {r:?}"),
+        }
+        assert!(matches!(
+            tracker.mark_chunk_downloaded(&msg),
+            Some(ChunkMarkingResult::Completed)
+        ));
     }
 
     #[test]
