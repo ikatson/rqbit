@@ -784,7 +784,7 @@ impl TorrentStateLive {
             .pieces
             .take()
             .context("bug: pausing already paused torrent")?;
-        // into_chunks() will requeue any in-flight pieces
+        // into_chunks() will requeue any in-flight pieces and the ones being hashed
         let chunk_tracker = piece_tracker.into_chunks();
 
         Ok(TorrentStatePaused {
