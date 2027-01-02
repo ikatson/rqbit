@@ -319,6 +319,10 @@ impl LivePeerState {
         self.inflight_requests.insert(chunk)
     }
 
+    pub fn has_inflight_request(&self, chunk: &ChunkInfo) -> bool {
+        self.inflight_requests.contains(chunk)
+    }
+
     pub fn remove_inflight_request(&mut self, chunk: &ChunkInfo) -> RemoveInflightRequestResult {
         if self.inflight_requests.remove(chunk) {
             self.request_slots_changed.notify_waiters();

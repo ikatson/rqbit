@@ -24,11 +24,35 @@ use crate::{
     type_aliases::{FileInfos, FilePriorities, PeerHandle},
 };
 
+/// Minimum piece chunk count (32 * 16 KiB = 512 KiB) to enable multi-peer co-op downloading
+/// for the head-of-line blocking streaming piece.
+const COOP_MIN_CHUNKS: u32 = 32;
+/// Number of 16 KiB chunks (64 * 16 KiB = 1 MiB) assigned per peer batch in co-op mode.
+const COOP_BATCH_SIZE: usize = 64;
+/// Endgame re-assignment threshold for stalled co-op chunks when no unassigned chunks remain.
+const COOP_ENDGAME_REASSIGN: Duration = Duration::from_secs(1);
+
 /// Tracks a piece currently being downloaded.
 #[derive(Debug, Clone)]
 pub struct InflightPiece {
     pub peer: PeerHandle,
     pub started: Instant,
+}
+
+/// Completion metadata returned when removing a piece from inflight/co-op tracking.
+#[derive(Debug, Clone)]
+pub struct InflightDone {
+    pub elapsed: Duration,
+    pub coop_peers: Vec<PeerHandle>,
+    pub was_coop: bool,
+}
+
+/// Tracks a blocking streaming piece being downloaded cooperatively by multiple peers in parallel.
+#[derive(Debug, Clone)]
+struct CoopPieceState {
+    started: Instant,
+    chunk_owners: Vec<Option<(PeerHandle, Instant)>>,
+    peers: HashSet<PeerHandle>,
 }
 
 /// Result of attempting to acquire a piece.
@@ -40,6 +64,12 @@ pub enum AcquireResult {
     Stolen {
         piece: ValidPieceIndex,
         from_peer: PeerHandle,
+    },
+    /// A batch of 16 KiB chunk indices within a blocking streaming piece was assigned for
+    /// parallel multi-peer download.
+    Coop {
+        piece: ValidPieceIndex,
+        chunks: Vec<u32>,
     },
     /// No pieces are available for this peer.
     NoneAvailable,
@@ -79,6 +109,7 @@ where
 pub struct PieceTracker {
     chunks: ChunkTracker,
     inflight: HashMap<ValidPieceIndex, InflightPiece>,
+    coop_pieces: HashMap<ValidPieceIndex, CoopPieceState>,
 }
 
 impl PieceTracker {
@@ -89,6 +120,7 @@ impl PieceTracker {
         Self {
             chunks,
             inflight: HashMap::new(),
+            coop_pieces: HashMap::new(),
         }
     }
 
@@ -97,13 +129,21 @@ impl PieceTracker {
         &self.chunks
     }
 
+    /// Returns `true` if `chunk_index` of `piece` was already written to disk.
+    pub fn is_chunk_downloaded(&self, piece: ValidPieceIndex, chunk_index: u32) -> bool {
+        self.chunks.is_chunk_downloaded(piece, chunk_index)
+    }
+
     /// Consume the PieceTracker, requeuing any in-flight pieces.
     ///
     /// This is used when pausing a torrent - any pieces that were being downloaded
     /// need to be put back in the queue so they can be re-downloaded on resume.
     pub fn into_chunks(mut self) -> ChunkTracker {
-        // Requeue all in-flight pieces so they'll be re-downloaded on resume
+        // Requeue all in-flight and co-op pieces so they'll be re-downloaded on resume
         for piece in self.inflight.into_keys() {
+            self.chunks.mark_piece_broken_if_not_have(piece);
+        }
+        for piece in self.coop_pieces.into_keys() {
             self.chunks.mark_piece_broken_if_not_have(piece);
         }
         self.chunks
@@ -131,11 +171,32 @@ impl PieceTracker {
             return result;
         }
 
-        // 2. Try reserve from priority_pieces then queued pieces
-        // First check priority pieces that aren't already downloaded or in-flight
+        // 2. Try reserve from priority_pieces then queued pieces.
+        // For the head-of-line blocking piece (first undownloaded priority piece — Piece 0 on
+        // startup, tail Cues/moov, or seek target), enable multi-peer co-op block downloading
+        // so multiple peers finish a 16 MiB piece in parallel instead of waiting on 1 peer.
+        let mut checked_blocking_head = false;
         for piece in &mut req.priority_pieces {
-            if !self.chunks.is_piece_have(piece)
-                && !self.inflight.contains_key(&piece)
+            if self.chunks.is_piece_have(piece) {
+                continue;
+            }
+            if !checked_blocking_head {
+                checked_blocking_head = true;
+                if (req.peer_has_piece)(piece) {
+                    let total_chunks = self.chunks.get_lengths().chunks_per_piece(piece);
+                    if total_chunks >= COOP_MIN_CHUNKS
+                        && let Some(batch) =
+                            self.try_assign_coop_batch(piece, req.peer, total_chunks)
+                    {
+                        return AcquireResult::Coop {
+                            piece,
+                            chunks: batch,
+                        };
+                    }
+                }
+            }
+            if !self.inflight.contains_key(&piece)
+                && !self.coop_pieces.contains_key(&piece)
                 && (req.peer_has_piece)(piece)
             {
                 return self.reserve_piece(piece, req.peer);
@@ -161,6 +222,80 @@ impl PieceTracker {
         }
 
         AcquireResult::NoneAvailable
+    }
+
+    /// Assigns up to `COOP_BATCH_SIZE` undownloaded 16 KiB chunks of a blocking streaming piece
+    /// to `peer`, promoting single-peer in-flight pieces into co-op mode when needed.
+    fn try_assign_coop_batch(
+        &mut self,
+        piece: ValidPieceIndex,
+        peer: PeerHandle,
+        total_chunks: u32,
+    ) -> Option<Vec<u32>> {
+        let now = Instant::now();
+        if !self.coop_pieces.contains_key(&piece) {
+            let mut peers = HashSet::new();
+            let started = if let Some(existing) = self.inflight.remove(&piece) {
+                peers.insert(existing.peer);
+                existing.started
+            } else {
+                self.chunks.reserve_needed_piece(piece);
+                now
+            };
+            self.coop_pieces.insert(
+                piece,
+                CoopPieceState {
+                    started,
+                    chunk_owners: vec![None; total_chunks as usize],
+                    peers,
+                },
+            );
+        }
+
+        let coop = self.coop_pieces.get_mut(&piece)?;
+        let mut batch = Vec::with_capacity(COOP_BATCH_SIZE);
+
+        // Pass 1: grab unassigned, undownloaded chunks first.
+        for idx in 0..total_chunks {
+            if batch.len() >= COOP_BATCH_SIZE {
+                break;
+            }
+            if self.chunks.is_chunk_downloaded(piece, idx) {
+                continue;
+            }
+            if coop.chunk_owners[idx as usize].is_none() {
+                coop.chunk_owners[idx as usize] = Some((peer, now));
+                batch.push(idx);
+            }
+        }
+
+        // Pass 2 (endgame hedging): if all chunks are assigned, hedge stalled chunks from
+        // slower peers so the final tail of Piece 0 finishes immediately.
+        if batch.is_empty() {
+            let endgame_cap = COOP_BATCH_SIZE / 2;
+            for idx in 0..total_chunks {
+                if batch.len() >= endgame_cap {
+                    break;
+                }
+                if self.chunks.is_chunk_downloaded(piece, idx) {
+                    continue;
+                }
+                if let Some((owner, assigned_at)) = coop.chunk_owners[idx as usize]
+                    && owner != peer
+                    && now.saturating_duration_since(assigned_at) >= COOP_ENDGAME_REASSIGN
+                {
+                    coop.chunk_owners[idx as usize] = Some((peer, now));
+                    batch.push(idx);
+                }
+            }
+        }
+
+        if batch.is_empty() {
+            None
+        } else {
+            coop.peers.insert(peer);
+            Some(batch)
+        }
     }
 
     /// Reserve a piece: remove from queue, add to inflight.
@@ -224,9 +359,28 @@ impl PieceTracker {
     /// Returns download duration if piece was in-flight.
     /// Note: Does NOT mark the piece as downloaded - caller should do hash check
     /// and then call `mark_piece_hash_ok` or `mark_piece_hash_failed`.
+    #[allow(dead_code)]
     pub fn take_inflight(&mut self, piece: ValidPieceIndex) -> Option<Duration> {
-        let inflight = self.inflight.remove(&piece)?;
-        Some(inflight.started.elapsed())
+        self.take_inflight_done(piece).map(|done| done.elapsed)
+    }
+
+    /// Remove piece from inflight or co-op tracking, returning elapsed time and any
+    /// participating co-op peers so callers can send `CANCEL` and avoid blaming an
+    /// innocent peer on a multi-peer SHA-1 failure.
+    pub fn take_inflight_done(&mut self, piece: ValidPieceIndex) -> Option<InflightDone> {
+        if let Some(inflight) = self.inflight.remove(&piece) {
+            return Some(InflightDone {
+                elapsed: inflight.started.elapsed(),
+                coop_peers: Vec::new(),
+                was_coop: false,
+            });
+        }
+        let coop = self.coop_pieces.remove(&piece)?;
+        Some(InflightDone {
+            elapsed: coop.started.elapsed(),
+            coop_peers: coop.peers.into_iter().collect(),
+            was_coop: true,
+        })
     }
 
     /// Mark piece as downloaded after successful hash verification.
@@ -236,6 +390,7 @@ impl PieceTracker {
 
     /// Mark piece as failed after hash verification failure - requeues the piece.
     pub fn mark_piece_hash_failed(&mut self, piece: ValidPieceIndex) {
+        self.coop_pieces.remove(&piece);
         self.chunks.mark_piece_broken_if_not_have(piece);
     }
 
@@ -252,17 +407,41 @@ impl PieceTracker {
             .map(|(p, _)| *p)
             .collect();
 
-        let count = pieces_to_release.len();
+        let mut count = pieces_to_release.len();
         for piece in pieces_to_release {
             self.inflight.remove(&piece);
             self.chunks.mark_piece_broken_if_not_have(piece);
+        }
+
+        for coop in self.coop_pieces.values_mut() {
+            if coop.peers.remove(&peer) {
+                count += 1;
+                for slot in &mut coop.chunk_owners {
+                    if slot.is_some_and(|(owner, _)| owner == peer) {
+                        *slot = None;
+                    }
+                }
+            }
         }
         count
     }
 
     // === QUERIES ===
 
+    /// Returns `true` if `peer` is currently authorized to write chunks for `piece`
+    /// (either as sole owner in `inflight` or as an active participant in `coop_pieces`).
+    pub fn is_peer_allowed_for_piece(&self, piece: ValidPieceIndex, peer: PeerHandle) -> bool {
+        self.inflight
+            .get(&piece)
+            .is_some_and(|info| info.peer == peer)
+            || self
+                .coop_pieces
+                .get(&piece)
+                .is_some_and(|coop| coop.peers.contains(&peer))
+    }
+
     /// Get the inflight info for a piece, if it's currently being downloaded.
+    #[allow(dead_code)]
     pub fn get_inflight(&self, piece: ValidPieceIndex) -> Option<&InflightPiece> {
         self.inflight.get(&piece)
     }
@@ -270,13 +449,13 @@ impl PieceTracker {
     /// Check if a piece is currently in-flight.
     #[allow(dead_code)]
     pub fn is_inflight(&self, piece: ValidPieceIndex) -> bool {
-        self.inflight.contains_key(&piece)
+        self.inflight.contains_key(&piece) || self.coop_pieces.contains_key(&piece)
     }
 
     /// Get the number of pieces currently in-flight.
     #[allow(dead_code)]
     pub fn inflight_count(&self) -> usize {
-        self.inflight.len()
+        self.inflight.len() + self.coop_pieces.len()
     }
 
     // === PASS-THROUGH METHODS ===
@@ -800,5 +979,85 @@ mod tests {
             }
             _ => panic!("Expected Stolen, got {:?}", result),
         }
+    }
+
+    #[test]
+    fn test_coop_splits_large_blocking_piece_across_multiple_peers() {
+        // 4 MiB piece = 256 chunks of 16 KiB (>= COOP_MIN_CHUNKS).
+        let piece_len = 4 * 1024 * 1024u32;
+        let lengths = Lengths::new(piece_len as u64 * 4, piece_len).unwrap();
+        let file_infos = vec![FileInfo {
+            relative_filename: std::path::PathBuf::from("movie.mkv"),
+            offset_in_torrent: 0,
+            len: piece_len as u64 * 4,
+            piece_range: 0..4,
+            attrs: Default::default(),
+        }];
+        let have =
+            BF::from_boxed_slice(vec![0u8; lengths.piece_bitfield_bytes()].into_boxed_slice());
+        let selected =
+            BF::from_boxed_slice(vec![0xffu8; lengths.piece_bitfield_bytes()].into_boxed_slice());
+        let chunks = ChunkTracker::new(Box::new(have), selected, lengths, &file_infos).unwrap();
+        let file_priorities = make_default_file_priorities(&file_infos);
+        let mut tracker = PieceTracker::new(chunks);
+
+        let peer_a = std::net::SocketAddr::from(([127, 0, 0, 1], 1001));
+        let peer_b = std::net::SocketAddr::from(([127, 0, 0, 1], 1002));
+        let p0 = tracker
+            .chunks()
+            .get_lengths()
+            .validate_piece_index(0)
+            .unwrap();
+
+        let batch_a = match tracker.acquire_piece(AcquireRequest {
+            peer: peer_a,
+            peer_avg_time: None,
+            priority_pieces: [p0].into_iter(),
+            file_priorities: &file_priorities,
+            file_infos: &file_infos,
+            peer_has_piece: |_| true,
+            can_steal: |_| true,
+        }) {
+            AcquireResult::Coop { piece, chunks } => {
+                assert_eq!(piece, p0);
+                chunks
+            }
+            other => panic!("Expected Coop for peer_a, got {:?}", other),
+        };
+        assert_eq!(batch_a.len(), COOP_BATCH_SIZE);
+        assert_eq!(batch_a[0], 0);
+
+        let batch_b = match tracker.acquire_piece(AcquireRequest {
+            peer: peer_b,
+            peer_avg_time: None,
+            priority_pieces: [p0].into_iter(),
+            file_priorities: &file_priorities,
+            file_infos: &file_infos,
+            peer_has_piece: |_| true,
+            can_steal: |_| true,
+        }) {
+            AcquireResult::Coop { piece, chunks } => {
+                assert_eq!(piece, p0);
+                chunks
+            }
+            other => panic!("Expected Coop for peer_b, got {:?}", other),
+        };
+        assert_eq!(batch_b.len(), COOP_BATCH_SIZE);
+        assert_eq!(batch_b[0], u32::try_from(COOP_BATCH_SIZE).unwrap());
+        assert!(tracker.is_peer_allowed_for_piece(p0, peer_a));
+        assert!(tracker.is_peer_allowed_for_piece(p0, peer_b));
+
+        // Releasing peer_a frees its chunks while keeping peer_b active.
+        assert_eq!(tracker.release_pieces_owned_by(peer_a), 1);
+        assert!(!tracker.is_peer_allowed_for_piece(p0, peer_a));
+        assert!(tracker.is_peer_allowed_for_piece(p0, peer_b));
+
+        // Completing a co-op piece reports was_coop=true and returns remaining co-op peers.
+        let done = tracker
+            .take_inflight_done(p0)
+            .expect("Expected InflightDone");
+        assert!(done.was_coop);
+        assert_eq!(done.coop_peers, vec![peer_b]);
+        assert!(tracker.take_inflight_done(p0).is_none());
     }
 }
