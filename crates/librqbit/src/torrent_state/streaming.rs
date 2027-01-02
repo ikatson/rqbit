@@ -45,9 +45,29 @@ impl StreamState {
         let start = self.file_abs_offset + self.position;
         let end = (start + PER_STREAM_BUF_DEFAULT).min(self.file_abs_offset + self.file_len);
         let dpl = lengths.default_piece_length();
-        let start_id = (start / dpl as u64).try_into().unwrap();
-        let end_id = end.div_ceil(dpl as u64).try_into().unwrap();
-        (start_id..end_id).filter_map(|i| lengths.validate_piece_index(i))
+        let start_id: u32 = (start / dpl as u64).try_into().unwrap();
+        let end_id: u32 = end.div_ceil(dpl as u64).try_into().unwrap();
+
+        // When starting playback near byte 0, co-prioritize the file's final piece right behind
+        // Piece 0 so MKV Cues / MP4 moov tail metadata is already ready when Piece 0 finishes.
+        let tail_id = if self.position < PER_STREAM_BUF_DEFAULT && self.file_len > 0 {
+            let last_byte = self.file_abs_offset + self.file_len - 1;
+            let last_id: u32 = (last_byte / dpl as u64).try_into().unwrap();
+            if last_id >= end_id {
+                Some(last_id)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let first = (start_id..end_id).take(1);
+        let rest = (start_id..end_id).skip(1);
+        first
+            .chain(tail_id)
+            .chain(rest)
+            .filter_map(|i| lengths.validate_piece_index(i))
     }
 }
 

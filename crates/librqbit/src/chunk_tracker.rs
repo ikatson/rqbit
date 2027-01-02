@@ -252,6 +252,15 @@ impl ChunkTracker {
         self.have.as_slice()[id.get() as usize]
     }
 
+    /// Returns `true` if the specific 16 KiB chunk within `piece` has already been written to disk.
+    pub(crate) fn is_chunk_downloaded(&self, piece: ValidPieceIndex, chunk_index: u32) -> bool {
+        self.chunk_status
+            .get(self.lengths.chunk_range(piece))
+            .and_then(|bits| bits.get(chunk_index as usize))
+            .map(|b| *b)
+            .unwrap_or(false)
+    }
+
     pub fn mark_piece_broken_if_not_have(&mut self, index: ValidPieceIndex) {
         if self
             .have

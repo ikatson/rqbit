@@ -178,6 +178,12 @@ impl PeerStates {
             live.cancel_inflight_requests_for_piece(stolen_idx);
         });
     }
+
+    pub(crate) fn cancel_piece_for_peer(&self, peer: SocketAddr, piece_idx: ValidPieceIndex) {
+        self.with_live_mut(peer, "send_coop_cancellations", |live| {
+            live.cancel_inflight_requests_for_piece(piece_idx);
+        });
+    }
 }
 
 #[cfg(test)]

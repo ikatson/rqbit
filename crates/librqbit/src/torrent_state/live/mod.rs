@@ -1416,8 +1416,8 @@ impl PeerHandler {
 
     /// Acquire a piece for this peer: try steal (10x) → reserve → steal (3x).
     ///
-    /// Returns the piece index to download, or None if no pieces are available.
-    fn acquire_next_piece(&self) -> crate::Result<Option<ValidPieceIndex>> {
+    /// Returns `(piece, optional_coop_chunk_indices)` to download, or `None` if no pieces are available.
+    fn acquire_next_piece(&self) -> crate::Result<Option<(ValidPieceIndex, Option<Vec<u32>>)>> {
         if self.is_choked() {
             debug!("we are choked, can't acquire piece");
             return Ok(None);
@@ -1457,13 +1457,17 @@ impl PeerHandler {
                 match result {
                     AcquireResult::Reserved(piece) => {
                         trace!("reserved piece {}", piece);
-                        Ok(Some(piece))
+                        Ok(Some((piece, None)))
                     }
                     AcquireResult::Stolen { piece, from_peer } => {
                         debug!("stole piece {} from {}", piece, from_peer);
                         // Store steal info to process after releasing peer lock to avoid deadlock
                         steal_info = Some((from_peer, piece));
-                        Ok(Some(piece))
+                        Ok(Some((piece, None)))
+                    }
+                    AcquireResult::Coop { piece, chunks } => {
+                        debug!("coop piece {} ({} chunks)", piece, chunks.len());
+                        Ok(Some((piece, Some(chunks))))
                     }
                     AcquireResult::NoneAvailable => Ok(None),
                 }
@@ -1671,10 +1675,10 @@ impl PeerHandler {
             update_interest(self, true)?;
             aframe!(self.wait_for_request_slot()).await;
 
-            // Acquire a piece using the strategy: try steal (10x) → reserve → steal (3x).
+            // Acquire a piece (or a co-op chunk batch of the blocking streaming piece).
             let new_piece_notify = self.state.new_pieces_notify.notified();
-            let next = match self.acquire_next_piece()? {
-                Some(next) => next,
+            let (next, coop_chunks) = match self.acquire_next_piece()? {
+                Some(pair) => pair,
                 None => {
                     debug!("no pieces to request");
                     match aframe!(tokio::time::timeout(
@@ -1691,7 +1695,48 @@ impl PeerHandler {
                 }
             };
 
-            for chunk in self.state.lengths.iter_chunk_infos(next) {
+            // Snapshot already-downloaded 16 KiB chunks once so stealing or co-op downloading
+            // skips completed blocks instead of restarting the 16 MiB piece from byte 0.
+            let missing_chunks: Vec<_> = {
+                let g = self.state.lock_read("filter_missing_chunks");
+                match (g.get_pieces(), coop_chunks) {
+                    (Ok(pieces), Some(assigned)) => {
+                        let allowed: std::collections::HashSet<u32> =
+                            assigned.into_iter().collect();
+                        self.state
+                            .lengths
+                            .iter_chunk_infos(next)
+                            .filter(|c| {
+                                allowed.contains(&c.chunk_index)
+                                    && !pieces.is_chunk_downloaded(next, c.chunk_index)
+                            })
+                            .collect()
+                    }
+                    (Ok(pieces), None) => self
+                        .state
+                        .lengths
+                        .iter_chunk_infos(next)
+                        .filter(|c| !pieces.is_chunk_downloaded(next, c.chunk_index))
+                        .collect(),
+                    (Err(_), _) => self.state.lengths.iter_chunk_infos(next).collect(),
+                }
+            };
+
+            // Filter out chunks already in-flight to this peer (e.g., co-op endgame hedging
+            // reassigning a stalled chunk back to an earlier requester) so we don't waste
+            // rate-limit budget or spam duplicate request warnings.
+            let missing_chunks: Vec<_> = self
+                .state
+                .peers
+                .with_live(handle, |live| {
+                    missing_chunks
+                        .into_iter()
+                        .filter(|c| !live.has_inflight_request(c))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            for chunk in missing_chunks {
                 let request = Request {
                     index: next.get(),
                     begin: chunk.offset,
@@ -1722,13 +1767,7 @@ impl PeerHandler {
                     }) {
                     Some(true) => {}
                     Some(false) => {
-                        // This request was already in-flight for this peer for this chunk.
-                        // This might happen in theory, but not very likely.
-                        //
-                        // Example:
-                        // someone stole a piece from us, and then died, the piece became "needed" again, and we reserved it
-                        // all before the piece request was processed by us.
-                        warn!(
+                        debug!(
                             id = self.state.shared.id,
                             info_hash = ?self.state.shared.info_hash,
                             addr = ?self.addr,
@@ -1834,45 +1873,31 @@ impl PeerHandler {
         ) -> anyhow::Result<()> {
             let index = piece.index;
 
-            // If someone stole the piece by now, ignore it.
-            // However if they didn't, don't let them steal it while we are writing.
-            // So that by the time we are done writing AND if it was the last piece,
-            // we can actually checksum etc.
-            // Otherwise it might get into some weird state.
-            let ppl_guard = {
+            // Acquire per_piece_locks BEFORE state._locked so the lock hierarchy is strictly
+            // per_piece_locks -> state._locked (prevents AB-BA deadlock with parking_lot's
+            // writer-preferring RwLock when a co-op peer acquires per_piece_locks.write() for
+            // SHA-1 verification while other co-op peers are writing chunks).
+            let ppl_guard = state
+                .per_piece_locks
+                .get(piece.index as usize)
+                .map(|l| l.read());
+
+            {
                 let g = state.lock_read("check_steal");
 
-                let ppl = state
-                    .per_piece_locks
-                    .get(piece.index as usize)
-                    .map(|l| l.read());
+                if !g
+                    .get_pieces()?
+                    .is_peer_allowed_for_piece(chunk_info.piece_index, addr)
+                {
+                    debug!(
+                        "in-flight piece {} not owned by {}, ignoring",
+                        chunk_info.piece_index, addr
+                    );
+                    return Ok(());
+                }
+            }
 
-                match g.get_pieces()?.get_inflight(chunk_info.piece_index) {
-                    Some(inflight) if inflight.peer == addr => {}
-                    Some(inflight) => {
-                        debug!(
-                            "in-flight piece {} was stolen by {}, ignoring",
-                            chunk_info.piece_index, inflight.peer
-                        );
-                        return Ok(());
-                    }
-                    None => {
-                        debug!(
-                            "in-flight piece {} not found. it was probably completed by someone else",
-                            chunk_info.piece_index
-                        );
-                        return Ok(());
-                    }
-                };
-
-                ppl
-            };
-
-            // While we hold per piece lock, noone can steal it.
-            // So we can proceed writing knowing that the piece is ours now and will still be by the time
-            // the write is finished.
-            //
-
+            // While we hold per piece lock, noone can steal it or run SHA-1 verification.
             if !cfg!(feature = "_disable_disk_write_net_benchmark") {
                 match state.file_ops().write_chunk(addr, piece, chunk_info) {
                     Ok(()) => {}
@@ -1887,7 +1912,11 @@ impl PeerHandler {
                 };
             }
 
-            let full_piece_download_time = {
+            // Release per_piece_locks.read() before acquiring state.lock_write so we never
+            // hold per_piece_locks across mark_chunk_downloaded.
+            drop(ppl_guard);
+
+            let inflight_done = {
                 let mut g = state.lock_write("mark_chunk_downloaded");
                 let chunk_marking_result = g.get_pieces_mut()?.mark_chunk_downloaded(piece);
                 trace!(?piece, chunk_marking_result=?chunk_marking_result);
@@ -1896,7 +1925,8 @@ impl PeerHandler {
                     Some(ChunkMarkingResult::Completed) => {
                         trace!("piece={} done, will write and checksum", piece.index);
                         // Remove from inflight to prevent others from stealing it during hash check.
-                        g.get_pieces_mut()?.take_inflight(chunk_info.piece_index)
+                        g.get_pieces_mut()?
+                            .take_inflight_done(chunk_info.piece_index)
                     }
                     Some(ChunkMarkingResult::PreviouslyCompleted) => {
                         // TODO: we might need to send cancellations here.
@@ -1913,20 +1943,35 @@ impl PeerHandler {
                 }
             };
 
-            // We don't care about per piece lock anymore, as it's removed from inflight pieces.
-            // It shouldn't impact perf anyway, but dropping just in case.
-            drop(ppl_guard);
-
-            let full_piece_download_time = match full_piece_download_time {
-                Some(t) => t,
+            let inflight_done = match inflight_done {
+                Some(d) => d,
                 None => return Ok(()),
             };
+            let full_piece_download_time = inflight_done.elapsed;
 
-            match state
-                .file_ops()
-                .check_piece(chunk_info.piece_index)
-                .with_context(|| format!("error checking piece={index}"))?
-            {
+            // Cancel remaining in-flight requests for this piece across co-op peers now that
+            // every chunk has been written (outside state._locked and per_piece_locks).
+            for coop_peer in &inflight_done.coop_peers {
+                state
+                    .peers
+                    .cancel_piece_for_peer(*coop_peer, chunk_info.piece_index);
+            }
+
+            // Wait for any concurrent co-op chunk writes on this piece to finish before SHA-1,
+            // then drop the write guard before acquiring state.lock_write below.
+            let hash_ok = {
+                let _hash_write_guard = state
+                    .per_piece_locks
+                    .get(piece.index as usize)
+                    .map(|l| l.write());
+
+                state
+                    .file_ops()
+                    .check_piece(chunk_info.piece_index)
+                    .with_context(|| format!("error checking piece={index}"))?
+            };
+
+            match hash_ok {
                 true => {
                     {
                         let mut g = state.lock_write("mark_piece_downloaded");
@@ -1969,17 +2014,28 @@ impl PeerHandler {
                     state.transmit_haves(chunk_info.piece_index);
                 }
                 false => {
+                    state
+                        .lock_write("mark_piece_broken")
+                        .get_pieces_mut()?
+                        .mark_piece_hash_failed(chunk_info.piece_index);
+                    state.new_pieces_notify.notify_waiters();
+                    if inflight_done.was_coop {
+                        warn!(
+                            id = state.shared.id,
+                            info_hash = ?state.shared.info_hash,
+                            ?addr,
+                            coop_peers = inflight_done.coop_peers.len(),
+                            "checksum for co-op piece={} did not validate; requeuing without disconnecting final peer",
+                            index
+                        );
+                        return Ok(());
+                    }
                     warn!(
                         id = state.shared.id,
                         info_hash = ?state.shared.info_hash,
                         ?addr,
                         "checksum for piece={} did not validate. disconnecting peer.", index
                     );
-                    state
-                        .lock_write("mark_piece_broken")
-                        .get_pieces_mut()?
-                        .mark_piece_hash_failed(chunk_info.piece_index);
-                    state.new_pieces_notify.notify_waiters();
                     anyhow::bail!("i am probably a bogus peer. dying.")
                 }
             };
